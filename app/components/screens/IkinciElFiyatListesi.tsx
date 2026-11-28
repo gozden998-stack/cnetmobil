@@ -11,12 +11,33 @@ type Props = {
   onEdit?: () => void;
 };
 
+type GradeKey = "A" | "B" | "C";
+type GradeFilter = "ALL" | GradeKey;
+
 type PriceRow = {
   device: string;
   feature: string;
-  price: unknown;
+  prices: Partial<Record<GradeKey, string>>;
+  legacyPrice: string;
   description: string;
   highlighted: boolean;
+};
+
+type Layout = {
+  device: number;
+  feature: number;
+  description: number;
+  // Sheet'te A/B/C başlıklı fiyat sütunları varsa dolu, yoksa eski tek fiyat düzeni
+  grades: Partial<Record<GradeKey, number>> | null;
+  legacyPrice: number;
+};
+
+const GRADE_KEYS: GradeKey[] = ["A", "B", "C"];
+
+const GRADE_STYLE: Record<GradeKey, { head: string; text: string; chip: string; chipOn: string }> = {
+  A: { head: "bg-emerald-50 text-emerald-700", text: "text-emerald-700", chip: "bg-emerald-50 text-emerald-700", chipOn: "bg-emerald-600 text-white" },
+  B: { head: "bg-amber-50 text-amber-700", text: "text-amber-700", chip: "bg-amber-50 text-amber-700", chipOn: "bg-amber-500 text-white" },
+  C: { head: "bg-rose-50 text-rose-700", text: "text-rose-700", chip: "bg-rose-50 text-rose-700", chipOn: "bg-rose-500 text-white" },
 };
 
 function normalizeText(value: unknown) {
@@ -24,6 +45,63 @@ function normalizeText(value: unknown) {
     .trim()
     .toLocaleUpperCase("tr-TR")
     .replace(/\s+/g, " ");
+}
+
+// "A", "A Grade", "A FİYAT", "A Fiyatı (TL)" gibi başlıkları A/B/C olarak tanır
+function gradeOfHeader(value: unknown): GradeKey | null {
+  const text = normalizeText(value);
+  const match = text.match(/^([ABC])(\s*(GRADE|GREYD|FİYAT|FIYAT|FİYATI|FIYATI|GRADE FİYAT|GRADE FİYATI)?\s*(\(.*\))?)$/);
+  return match ? (match[1] as GradeKey) : null;
+}
+
+// Başlık satırından Apple (ilk takım) ve Android (ikinci takım) bloklarının sütunlarını bulur
+function findLayouts(header: unknown[]): { apple: Layout | null; android: Layout | null } {
+  const sets: Partial<Record<GradeKey, number>>[] = [];
+  let current: Partial<Record<GradeKey, number>> | null = null;
+
+  header.forEach((cell, index) => {
+    const grade = gradeOfHeader(cell);
+    if (!grade) return;
+    if (grade === "A" || !current || current[grade] !== undefined) {
+      current = {};
+      sets.push(current);
+    }
+    current[grade] = index;
+  });
+
+  const complete = sets.filter((set) => set.A !== undefined);
+
+  const build = (set: Partial<Record<GradeKey, number>>, prevEnd: number, nextStart: number): Layout => {
+    const first = Math.min(...GRADE_KEYS.map((key) => set[key]).filter((v): v is number => v !== undefined));
+    const last = Math.max(...GRADE_KEYS.map((key) => set[key]).filter((v): v is number => v !== undefined));
+    let description = -1;
+    for (let i = last + 1; i < nextStart; i += 1) {
+      if (normalizeText(header[i]).includes("AÇIKLAMA")) {
+        description = i;
+        break;
+      }
+    }
+    return {
+      device: Math.max(prevEnd + 1, first - 2),
+      feature: Math.max(prevEnd + 2, first - 1),
+      description,
+      grades: set,
+      legacyPrice: -1,
+    };
+  };
+
+  const gradeCols = (set: Partial<Record<GradeKey, number>>) =>
+    GRADE_KEYS.map((key) => set[key]).filter((v): v is number => v !== undefined);
+
+  if (complete.length === 0) return { apple: null, android: null };
+
+  // İlk A/B/C takımı Apple, ikincisi Android
+  const appleLayout = build(complete[0], -1, complete[1] ? Math.min(...gradeCols(complete[1])) - 2 : header.length);
+  const androidLayout = complete[1]
+    ? build(complete[1], Math.max(...gradeCols(complete[0])), header.length)
+    : null;
+
+  return { apple: appleLayout, android: androidLayout };
 }
 
 function SearchIcon({ className = "h-5 w-5" }: { className?: string }) {
@@ -65,25 +143,52 @@ export default function IkinciElFiyatListesi({
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
 
+  const [gradeFilter, setGradeFilter] = useState<GradeFilter>("ALL");
+
   const isApple = type === "apple";
-  const indexes = isApple
-    ? { device: 0, feature: 1, price: 2, description: 3 }
-    : { device: 6, feature: 7, price: 8, description: 9 };
+
+  // Sheet'te A/B/C başlıklı sütunlar varsa onları, yoksa eski tek fiyat düzenini kullan
+  const layout = useMemo<Layout | null>(() => {
+    const header = Array.isArray(data?.[0]) ? data[0] : [];
+    const found = findLayouts(header);
+    const picked = isApple ? found.apple : found.android;
+    if (picked) return picked;
+    if (found.apple || found.android) return null; // A/B/C düzeni var ama bu blok için yok
+    return isApple
+      ? { device: 0, feature: 1, description: 3, grades: null, legacyPrice: 2 }
+      : { device: 6, feature: 7, description: 9, grades: null, legacyPrice: 8 };
+  }, [data, isApple]);
+
+  const gradeKeys = useMemo<GradeKey[]>(
+    () => (layout?.grades ? GRADE_KEYS.filter((key) => layout.grades?.[key] !== undefined) : []),
+    [layout]
+  );
+  const hasGrades = gradeKeys.length > 0;
+  const filteredGrades = gradeKeys.filter((key) => key === gradeFilter);
+  const shownGrades: GradeKey[] =
+    gradeFilter === "ALL" || filteredGrades.length === 0 ? gradeKeys : filteredGrades;
 
   const rows = useMemo<PriceRow[]>(() => {
+    if (!layout) return [];
     const source = Array.isArray(data) ? data.slice(1) : [];
 
     return source
-      .filter((row) => String(row?.[indexes.device] ?? "").trim() !== "")
+      .filter((row) => String(row?.[layout.device] ?? "").trim() !== "")
       .map((row) => {
-        const device = String(row?.[indexes.device] ?? "").trim();
+        const device = String(row?.[layout.device] ?? "").trim();
         const normalized = normalizeText(device);
+        const prices: Partial<Record<GradeKey, string>> = {};
+        gradeKeys.forEach((key) => {
+          const col = layout.grades?.[key];
+          if (col !== undefined) prices[key] = String(row?.[col] ?? "").trim();
+        });
 
         return {
           device,
-          feature: String(row?.[indexes.feature] ?? "").trim(),
-          price: row?.[indexes.price],
-          description: String(row?.[indexes.description] ?? "").trim(),
+          feature: String(row?.[layout.feature] ?? "").trim(),
+          prices,
+          legacyPrice: layout.legacyPrice >= 0 ? String(row?.[layout.legacyPrice] ?? "").trim() : "",
+          description: layout.description >= 0 ? String(row?.[layout.description] ?? "").trim() : "",
           highlighted:
             normalized.includes("BOMBA") ||
             normalized.includes("KAMPANYA") ||
@@ -91,7 +196,7 @@ export default function IkinciElFiyatListesi({
             normalized.includes("ÖZEL"),
         };
       });
-  }, [data, indexes.device, indexes.feature, indexes.price, indexes.description]);
+  }, [data, layout, gradeKeys]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -99,10 +204,14 @@ export default function IkinciElFiyatListesi({
 
     return rows.filter((row) =>
       normalizeText(
-        `${row.device} ${row.feature} ${row.price ?? ""} ${row.description}`
+        `${row.device} ${row.feature} ${Object.values(row.prices).join(" ")} ${row.legacyPrice} ${row.description}`
       ).includes(query)
     );
   }, [rows, search]);
+
+  const priceCols = hasGrades ? shownGrades.length : 1;
+  const gridCols = `48px minmax(260px,1fr) 140px repeat(${priceCols}, 120px) minmax(200px,1fr)`;
+  const minWidth = 48 + 260 + 140 + priceCols * 120 + 200;
 
   const highlightedCount = rows.filter((row) => row.highlighted).length;
   const visibleRows =
@@ -235,6 +344,33 @@ export default function IkinciElFiyatListesi({
             />
           </div>
 
+          {hasGrades && (
+            <div className="flex h-[49px] items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 px-2">
+              {(["ALL", ...gradeKeys] as GradeFilter[]).map((key) => {
+                const active = gradeFilter === key || (key === "ALL" && filteredGrades.length === 0);
+                const style = key === "ALL" ? null : GRADE_STYLE[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setGradeFilter(key)}
+                    className={`h-[33px] min-w-[44px] rounded-xl px-3 text-[10px] font-black transition ${
+                      active
+                        ? style
+                          ? style.chipOn
+                          : "bg-slate-900 text-white"
+                        : style
+                        ? `${style.chip} hover:opacity-80`
+                        : "bg-white text-slate-500 hover:bg-slate-100"
+                    }`}
+                  >
+                    {key === "ALL" ? "Hepsi" : `${key} Grade`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {canEdit && onEdit && (
             <button
               type="button"
@@ -292,19 +428,28 @@ export default function IkinciElFiyatListesi({
         ) : (
           <>
         <div className="hidden overflow-x-auto md:block">
-          <div className="min-w-[930px]">
-            <div className={`grid grid-cols-[48px_minmax(330px,1fr)_170px_150px_minmax(260px,1fr)] border-y border-slate-200 bg-slate-50/90 text-[10px] font-black uppercase tracking-[0.05em] text-slate-500`}>
+          <div style={{ minWidth: `${minWidth}px` }}>
+            <div style={{ gridTemplateColumns: gridCols }} className={`grid border-y border-slate-200 bg-slate-50/90 text-[10px] font-black uppercase tracking-[0.05em] text-slate-500`}>
               <div className="px-2 py-3 text-center">#</div>
               <div className="px-3 py-3">Cihaz Bilgisi</div>
               <div className="px-3 py-3 text-center">Özellik / Durum</div>
-              <div className={`${accent.light} ${accent.text} px-3 py-3 text-right`}>Fiyatı (TL)</div>
+              {hasGrades ? (
+                shownGrades.map((key) => (
+                  <div key={key} className={`${GRADE_STYLE[key].head} px-3 py-3 text-right`}>
+                    {key} Grade (TL)
+                  </div>
+                ))
+              ) : (
+                <div className={`${accent.light} ${accent.text} px-3 py-3 text-right`}>Fiyatı (TL)</div>
+              )}
               <div className="px-3 py-3 text-left">Açıklama</div>
             </div>
 
               {visibleRows.map((row, index) => (
                 <div
                   key={`${row.device}-${index}`}
-                  className={`grid grid-cols-[48px_minmax(330px,1fr)_170px_150px_minmax(260px,1fr)] border-b border-slate-100 last:border-b-0 transition ${
+                  style={{ gridTemplateColumns: gridCols }}
+                  className={`grid border-b border-slate-100 last:border-b-0 transition ${
                     row.highlighted
                       ? "bg-amber-50/80"
                       : index % 2 === 0
@@ -329,9 +474,22 @@ export default function IkinciElFiyatListesi({
                     {row.feature || "-"}
                   </div>
 
-                  <div className={`flex items-center justify-end whitespace-nowrap border-l border-slate-100 px-3 py-[10px] text-[11px] font-black ${row.highlighted ? "text-amber-600" : accent.text}`}>
-                    {String(row.price || "-")}
-                  </div>
+                  {hasGrades ? (
+                    shownGrades.map((key) => (
+                      <div
+                        key={key}
+                        className={`flex items-center justify-end whitespace-nowrap border-l border-slate-100 px-3 py-[10px] text-[11px] font-black ${
+                          row.prices[key] ? GRADE_STYLE[key].text : "text-slate-300"
+                        }`}
+                      >
+                        {row.prices[key] || "-"}
+                      </div>
+                    ))
+                  ) : (
+                    <div className={`flex items-center justify-end whitespace-nowrap border-l border-slate-100 px-3 py-[10px] text-[11px] font-black ${row.highlighted ? "text-amber-600" : accent.text}`}>
+                      {row.legacyPrice || "-"}
+                    </div>
+                  )}
 
                   <div className="flex items-center border-l border-slate-100 px-3 py-[10px] text-[11px] font-semibold text-slate-500">
                     <span title={row.description} className="line-clamp-2">
@@ -365,9 +523,20 @@ export default function IkinciElFiyatListesi({
                 <span className="line-clamp-2 text-[10px] font-semibold text-slate-500">
                   {row.description || "-"}
                 </span>
-                <span className={`shrink-0 text-[13px] font-black ${row.highlighted ? "text-amber-600" : accent.text}`}>
-                  {String(row.price || "-")}
-                </span>
+                {hasGrades ? (
+                  <span className="flex shrink-0 flex-col items-end gap-0.5">
+                    {shownGrades.map((key) => (
+                      <span key={key} className={`text-[12px] font-black ${row.prices[key] ? GRADE_STYLE[key].text : "text-slate-300"}`}>
+                        <span className="mr-1.5 text-[9px] font-bold text-slate-400">{key}</span>
+                        {row.prices[key] || "-"}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  <span className={`shrink-0 text-[13px] font-black ${row.highlighted ? "text-amber-600" : accent.text}`}>
+                    {row.legacyPrice || "-"}
+                  </span>
+                )}
               </div>
             </div>
           ))}
