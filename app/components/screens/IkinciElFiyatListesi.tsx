@@ -150,13 +150,10 @@ export default function IkinciElFiyatListesi({
   // Sheet'te A/B/C başlıklı sütunlar varsa onları, yoksa eski tek fiyat düzenini kullan
   const layout = useMemo<Layout | null>(() => {
     const header = Array.isArray(data?.[0]) ? data[0] : [];
-    const found = findLayouts(header);
-    const picked = isApple ? found.apple : found.android;
-    if (picked) return picked;
-    if (found.apple || found.android) return null; // A/B/C düzeni var ama bu blok için yok
-    return isApple
-      ? { device: 0, feature: 1, description: 3, grades: null, legacyPrice: 2 }
-      : { device: 6, feature: 7, description: 9, grades: null, legacyPrice: 8 };
+    // Android her zaman eski tek fiyat düzeninde (G-J); A/B/C sadece Apple bloğunda (A-F)
+    if (!isApple) return { device: 6, feature: 7, description: 9, grades: null, legacyPrice: 8 };
+    const found = findLayouts(header.slice(0, 6));
+    return found.apple ?? { device: 0, feature: 1, description: 3, grades: null, legacyPrice: 2 };
   }, [data, isApple]);
 
   const gradeKeys = useMemo<GradeKey[]>(
