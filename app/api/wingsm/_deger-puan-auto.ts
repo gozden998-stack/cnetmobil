@@ -5,10 +5,10 @@
 // Kural (kullanıcı talimatı): panel her gün Türkiye saatiyle 10:00'da kendisi
 // hesaplar. Bugün ayın 11'i ise 1 - 10 arası, 12'si ise 1 - 11 arası.
 //
-// AY SONU: ayın 28'inde otomatik hesaplama DURUR (28, 29, 30, 31 ve ayın 1'i
-// hesaplanmaz). Ay sonu raporu ayın 1'inde yönetici tarafından gruptan
-// paylaşılır; personel ekranında bu yazar. Otomatik hesap ayın 2'sinde yeni
-// ayın ilk gününden (01 - 01) yeniden başlar. Yönetici istediği zaman admin
+// AY SONU: ayın SON GÜNÜ ve ayın 1'i otomatik hesaplanmaz (kasımda 30'u ve 1'i).
+// Son günün raporu ayın 1'inde yönetici tarafından gruptan paylaşılır; personel
+// ekranında bu yazar. Otomatik hesap ayın 2'sinde yeni ayın ilk gününden
+// (01 - 01) yeniden başlar. Yönetici istediği zaman admin
 // ekranındaki HESAPLA ile elle hesaplayabilir.
 //
 // Bu dosya "_" ile başladığı için Next.js tarafından route sayılmaz; hiçbir dış
@@ -36,12 +36,13 @@ export function istanbulDateAndHour(now: Date): { date: string; hour: number } {
   };
 }
 
-// Bugün otomatik hesaplama yapılan bir gün mü? Ayın 2'si ile 27'si arası evet;
-// 28, 29, 30, 31 ve ayın 1'i hayır (ay sonu raporu elle paylaşılır).
+// Bugün otomatik hesaplama yapılan bir gün mü? Ayın 2'si ile SON GÜNDEN BİR ÖNCEKİ gün
+// arası evet (kasımda 2-29); ayın son günü ve ayın 1'i hayır (ay sonu raporu elle paylaşılır).
 export function isAutoRunDay(todayIso: string): boolean {
-  const day = Number(todayIso.slice(8, 10));
+  const [y, m, d] = todayIso.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-  return day >= 2 && day <= 27;
+  return d >= 2 && d < lastDay;
 }
 
 // Bugünün tarihinden (YYYY-MM-DD) hesaplanacak aralığı çıkarır:

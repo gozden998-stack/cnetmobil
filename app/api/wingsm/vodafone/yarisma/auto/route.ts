@@ -3,7 +3,7 @@
 // CNETMOBIL - Vodafone Şampiyonlar Ligi - GÜNLÜK OTOMATİK HESAP
 //
 // Zamanlayıcı (deger-puan-auto-cron.mjs, 10 dakikada bir) çağırır; KARARI BU UÇ verir (CMR yarışmasıyla AYNI düzen):
-//   - Yarışmanın ikinci gününden ayın 28'ine (publishUntil) kadar; sonra durur.
+//   - Yarışmanın ikinci gününden bitiş gününden BİR GÜN ÖNCEYE kadar (bitiş 30 ise 29); bitiş gününün raporu yayınlanmaz.
 //   - Türkiye saatiyle 12:30'dan önce hiçbir şey yapmaz; bugün zaten hesaplandıysa hiçbir şey yapmaz (günde bir kez).
 // Resmi Vodafone Değer Puan raporu/arşivi bu hesapla DEĞİŞMEZ. WingSM'e hiçbir şey yazılmaz.
 // GÜVENLİK: sadece sunucu-sunucu, Authorization: Bearer WINGSM_SYNC_SECRET.

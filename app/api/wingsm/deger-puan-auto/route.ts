@@ -4,7 +4,7 @@
 //
 // Bir zamanlayıcı (Coolify Scheduled Task -> scripts/deger-puan-auto-cron.mjs)
 // bu uca sık aralıkla (ör. her 10 dakikada) POST atar. Uç kendisi karar verir:
-//   - Ayın 28, 29, 30, 31'i ve 1'i HİÇBİR ŞEY yapmaz (ay sonu raporu ayın 1'inde
+//   - Ayın son günü ve 1'i HİÇBİR ŞEY yapmaz (son günün raporu ayın 1'inde
 //     yönetici tarafından gruptan paylaşılır; ayın 2'sinde yeniden başlar).
 //   - Türkiye saatiyle 10:00'dan önceyse HİÇBİR ŞEY yapmaz.
 //   - Bugün için zaten hesaplandıysa HİÇBİR ŞEY yapmaz (günde bir kez).
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
     return json({
       success: true,
       status: "AY_SONU_DURDU",
-      message: "Ayın 28'inden ayın 1'ine kadar otomatik hesaplama yapılmaz; ay sonu raporu yönetici tarafından paylaşılır.",
+      message: "Ayın son günü ve 1'i otomatik hesaplama yapılmaz; ay sonu raporu yönetici tarafından paylaşılır.",
       today,
     });
   }

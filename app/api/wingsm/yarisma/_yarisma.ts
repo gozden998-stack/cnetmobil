@@ -62,7 +62,7 @@ export const DEFAULT_LEAGUE: LeagueConfig = {
     "Kapaklı-Meydan": ["CMR KAPAKLI", "CMR MERKEZ"],
   },
   mudurCarpan: "yok",
-  publishUntil: "2026-11-28",
+  publishUntil: "2026-11-29", // NOT: yayın günü artık bitişten bir gün önceye sabit (lastPublishDay); bu alan okunmaz
 };
 
 // Cihaz sınıfları (Personel Gidişat "Cihaz Adet" ile aynı): 2el, 1el, 1el tablet, 4el
@@ -329,11 +329,10 @@ export function istanbulDateAndMinutes(now: Date): { date: string; minutes: numb
   return { date: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
 }
 
-// Son otomatik yayın günü: ayın 28'i (publishUntil) ya da yarışma bitişinden sonraki gün, hangisi önceyse.
+// Son otomatik yayın günü: yarışmanın bitiş gününden BİR GÜN ÖNCE (bitiş 30 ise 29). Bitiş günü ve sonrası
+// rapor yayınlanmaz; nihai sonucu yönetici açıklar. (Kayıtlı ayardaki eski publishUntil değeri artık dikkate alınmaz.)
 export function lastPublishDay(config: Pick<LeagueConfig, "endDate" | "publishUntil">): string {
-  const closing = addDays(config.endDate, 1);
-
-  return config.publishUntil && config.publishUntil < closing ? config.publishUntil : closing;
+  return addDays(config.endDate, -1);
 }
 
 export function isAutoRunDayForLeague(todayIso: string, config: Pick<LeagueConfig, "startDate" | "endDate" | "publishUntil">): boolean {

@@ -52,7 +52,7 @@ export const VDF_DEFAULT_LEAGUE: VdfLeagueConfig = {
   startDate: "2026-11-17",
   endDate: "2026-11-30",
   countFrom: "2026-11-17",
-  publishUntil: "2026-11-28",
+  publishUntil: "2026-11-29", // NOT: yayın günü artık bitişten bir gün önceye sabit (vdfLastPublishDay); bu alan okunmaz
   points: { gross: 1, baz: 0.5, tekil: 2.5, samsung: 1.5, premium: 1, bonus: 1 },
   bonusFrom: "2026-11-25",
   prizes: [
@@ -437,10 +437,9 @@ export function toVdfStoreView(result: Record<string, any>) {
 // YAYIN GÜNLERİ
 // ------------------------------------------------------------------
 
+// Son otomatik yayın günü: bitiş gününden BİR GÜN ÖNCE (bitiş 30 ise 29). Kayıtlı ayardaki eski publishUntil artık dikkate alınmaz.
 export function vdfLastPublishDay(config: Pick<VdfLeagueConfig, "endDate" | "publishUntil">): string {
-  const closing = addDays(config.endDate, 1);
-
-  return config.publishUntil && config.publishUntil < closing ? config.publishUntil : closing;
+  return addDays(config.endDate, -1);
 }
 
 export function vdfIsAutoRunDay(todayIso: string, config: Pick<VdfLeagueConfig, "startDate" | "endDate" | "publishUntil">): boolean {

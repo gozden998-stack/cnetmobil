@@ -52,7 +52,7 @@ export type DegerPuanimReport = {
   personnel: PersonnelRow[];
 };
 
-// Ay sonu duyurusu (otomatik hesap ayın 28'inde durur). Metni buradan değiştirin.
+// Ay sonu duyurusu (otomatik hesap ayın son gününde durur). Metni buradan değiştirin.
 export const AY_SONU_MESAJI = "Ay sonu raporu, ayın 1'inde yönetici tarafından gruptan paylaşılacaktır.";
 
 export function formatNumber(value: number, digits = 0) {

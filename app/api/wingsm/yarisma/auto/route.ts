@@ -3,8 +3,8 @@
 // CNETMOBIL - Şampiyonlar Ligi - GÜNLÜK OTOMATİK HESAP
 //
 // Zamanlayıcı (deger-puan-auto-cron.mjs, 10 dakikada bir) çağırır; KARARI BU UÇ verir:
-//   - Yarışmanın ikinci gününden bitişten sonraki güne kadar (ay sonu duraklaması YOK: yarışma 30'unda biter,
-//     bitişten sonraki gün kapanış hesabı yapılır).
+//   - Yarışmanın ikinci gününden bitiş gününden BİR GÜN ÖNCEYE kadar (bitiş 30 ise 29); bitiş gününün raporu yayınlanmaz,
+//     nihai sonucu yönetici açıklar.
 //   - Türkiye saatiyle 12:30'dan önce hiçbir şey yapmaz.
 //   - Bugün zaten hesaplandıysa hiçbir şey yapmaz (günde bir kez, kendi kayıt tablosu).
 // Resmi Değer Puan raporu/arşivi bu hesapla DEĞİŞMEZ. WingSM'e hiçbir şey yazılmaz.
