@@ -992,7 +992,7 @@ export default function CnetmobilCmrFinalUltimate() {
     const day = Math.floor(hour / 24);
     if (day < 7) return `${day} gün önce`;
 
-    return new Date(value).toLocaleString('tr-TR', {
+    return new Date(value).toLocaleString('tr-TR', { timeZone: "Europe/Istanbul",
       day: '2-digit',
       month: '2-digit',
       hour: '2-digit',
@@ -5572,7 +5572,7 @@ export default function CnetmobilCmrFinalUltimate() {
               </div>
               <div style={{textAlign:'right', fontSize:'10px', fontWeight:'bold'}}>
                 <p style={{fontSize:'16px', fontWeight:'900', textTransform:'uppercase', margin:0}}>{visibleBranchName}</p>
-                <p style={{color:'#666'}}>{new Date().toLocaleDateString('tr-TR')} - {new Date().toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit'})}</p>
+                <p style={{color:'#666'}}>{new Date().toLocaleDateString('tr-TR', { timeZone: "Europe/Istanbul" })} - {new Date().toLocaleTimeString('tr-TR', { timeZone: "Europe/Istanbul",hour:'2-digit', minute:'2-digit'})}</p>
               </div>
             </div>
             <div style={{borderTop:'4px solid black', marginBottom:'25px'}}></div>

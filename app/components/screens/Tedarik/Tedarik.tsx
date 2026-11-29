@@ -87,7 +87,7 @@ const ORDER_STATUS_TONE: Record<string, string> = {
 function formatDate(value: string | null) {
   if (!value) return "-";
   try {
-    return new Date(value).toLocaleString("tr-TR", {
+    return new Date(value).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul",
       day: "2-digit",
       month: "2-digit",
       year: "numeric",

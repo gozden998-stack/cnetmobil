@@ -615,7 +615,7 @@ export default function SuperAdminUsersPage() {
                 </div>
 
                 <div className="mt-1.5 text-[10px] font-semibold text-slate-500">
-                  Son giriş: {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString("tr-TR") : "Henüz giriş yok"}
+                  Son giriş: {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" }) : "Henüz giriş yok"}
                 </div>
 
                 <button
@@ -699,7 +699,7 @@ export default function SuperAdminUsersPage() {
 
                     <td className="px-6 py-5 text-sm text-slate-500">
                       {user.lastLoginAt
-                        ? new Date(user.lastLoginAt).toLocaleString("tr-TR")
+                        ? new Date(user.lastLoginAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })
                         : "Henüz giriş yok"}
                     </td>
 

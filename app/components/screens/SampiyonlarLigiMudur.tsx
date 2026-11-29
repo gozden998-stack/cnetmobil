@@ -219,7 +219,7 @@ export default function SampiyonlarLigiMudur({
             <div className="text-[20px] font-black text-slate-900">🏆 {config.title || "Şampiyonlar Ligi Mağaza Müdürleri Yarışması"}</div>
             <div className="mt-1 text-[13px] font-semibold text-slate-600">
               {dateTr(config.startDate)} - {dateTr(config.endDate)} · <b>{remaining} gün kaldı</b>
-              {data.mudur?.computedAt && !data.bekleniyor ? ` · Yayın: ${new Date(data.mudur.computedAt).toLocaleString("tr-TR")}` : ""}
+              {data.mudur?.computedAt && !data.bekleniyor ? ` · Yayın: ${new Date(data.mudur.computedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}` : ""}
             </div>
           </div>
           {lockLeft !== null && (

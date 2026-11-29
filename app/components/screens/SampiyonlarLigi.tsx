@@ -206,7 +206,7 @@ export default function SampiyonlarLigi() {
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[12px] font-bold text-amber-800">
         &quot;Hesapla&quot; bir TEST hesabıdır: sonucu sadece sen görürsün, <b>mağazalar görmez</b>, resmi Değer Puan raporuna da yazılmaz. Mağazalar yalnız her gün 12:30&apos;da otomatik hesaplanan sonucu görür.
         Mağazalardaki son yayın:{" "}
-        {published?.computedAt ? `${new Date(published.computedAt).toLocaleString("tr-TR")} (${dateTr(published.range?.from)} - ${dateTr(published.range?.to)})` : "henüz yok"}
+        {published?.computedAt ? `${new Date(published.computedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })} (${dateTr(published.range?.from)} - ${dateTr(published.range?.to)})` : "henüz yok"}
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700">
@@ -247,7 +247,7 @@ export default function SampiyonlarLigi() {
       {result?.standing && (
         <>
           <div className="text-[12px] font-semibold text-slate-500">
-            Sayılan aralık: {dateTr(result.range?.from)} - {dateTr(result.range?.to)} · Son hesap: {result.computedAt ? new Date(result.computedAt).toLocaleString("tr-TR") : "-"} · Stok cihaz satışı: {result.stockDeviceCount ?? 0} adet · Hedef kaynağı: {result.targetSource === "yarisma" ? "Yarışma hedefleri" : "Değer Puan hedefleri"}
+            Sayılan aralık: {dateTr(result.range?.from)} - {dateTr(result.range?.to)} · Son hesap: {result.computedAt ? new Date(result.computedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" }) : "-"} · Stok cihaz satışı: {result.stockDeviceCount ?? 0} adet · Hedef kaynağı: {result.targetSource === "yarisma" ? "Yarışma hedefleri" : "Değer Puan hedefleri"}
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">

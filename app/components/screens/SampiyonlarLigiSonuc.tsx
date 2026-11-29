@@ -71,7 +71,7 @@ export default function SampiyonlarLigiSonuc({ kaynak = "yayin" }: { kaynak?: "y
             <div className="text-[20px] font-black text-slate-900">🏆 {config.title || "Şampiyonlar Ligi"}</div>
             <div className="mt-1 text-[13px] font-semibold text-slate-600">
               {dateTr(config.startDate)} - {dateTr(config.endDate)} · <b>{remaining} gün kaldı</b>
-              {data.computedAt && !data.bekleniyor ? ` · Yayın: ${new Date(data.computedAt).toLocaleString("tr-TR")}` : ""}
+              {data.computedAt && !data.bekleniyor ? ` · Yayın: ${new Date(data.computedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}` : ""}
             </div>
           </div>
           {kaynak !== "test" && (
@@ -199,7 +199,7 @@ export function MudurKarti({ mudur, myBranch }: { mudur: Row; myBranch?: string 
         <div className="text-[12px] font-semibold text-slate-500">
           Oran = {dateTr(range?.from)} - {dateTr(range?.to)} cihaz satışı (1.el + 2.el + 1.el tablet + stok cihaz, adet) ÷ {base ? `${dateTr(base.from)} - ${dateTr(base.to)}` : "önceki dönem"} cihaz satışı{mudur?.baselineDays && mudur?.currentDays ? ` (günlük ortalamaya göre, aynı gün sayısına çevrilmiş: ${mudur.currentDays} gün)` : ""}.
           {mudur?.carpanMode === "yok" || !mudur?.carpanMode ? " Oranı en yüksek mağazanın müdürü kazanır." : " Mağaza büyüklüğü farkı için artışa adalet çarpanı uygulanır; sıralama \"Puan\" sütununa göre. En yüksek puanlı mağazanın müdürü kazanır."}
-          {mudur?.computedAt ? ` · Son güncelleme: ${new Date(mudur.computedAt).toLocaleString("tr-TR")}` : ""}
+          {mudur?.computedAt ? ` · Son güncelleme: ${new Date(mudur.computedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}` : ""}
         </div>
       </div>
 

@@ -91,7 +91,7 @@ function tl(value: unknown) {
 function dateTime(value?: string | null) {
   if (!value) return "-";
 
-  return new Date(value).toLocaleString("tr-TR", {
+  return new Date(value).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul",
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -735,7 +735,7 @@ export default function Ihale({ isAdmin: _legacyAdmin, selectedBranch }: Props) 
                               selectedAuction.ends_at
                                 ? new Date(
                                     selectedAuction.ends_at
-                                  ).toLocaleTimeString("tr-TR", {
+                                  ).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul",
                                     hour: "2-digit",
                                     minute: "2-digit",
                                   })

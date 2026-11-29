@@ -112,7 +112,7 @@ export default function StockSyncPanel() {
               <tbody className="divide-y divide-slate-100">
                 {log.map((item, index) => (
                   <tr key={index} className="text-[12px]">
-                    <td className="whitespace-nowrap px-4 py-2 font-semibold text-slate-500">{new Date(item.created_at).toLocaleString("tr-TR")}</td>
+                    <td className="whitespace-nowrap px-4 py-2 font-semibold text-slate-500">{new Date(item.created_at).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}</td>
                     <td className="px-4 py-2 font-bold text-slate-600">{item.mode === "AUTO" ? "otomatik" : "elle"}</td>
                     <td className="px-4 py-2 text-slate-700">
                       {item.error ? <span className="font-bold text-rose-600">HATA: {item.error}</span> : item.blocked ? <span className="font-bold text-amber-700">{item.blocked}</span> : item.detail || `${item.sent} ürün`}

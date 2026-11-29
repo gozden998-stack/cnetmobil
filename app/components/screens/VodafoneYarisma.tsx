@@ -69,7 +69,7 @@ function VodafoneYarismaSonuc({ kaynak = "yayin", refreshKey = 0 }: { kaynak?: "
             <div className="text-[20px] font-black text-slate-900">🏆 {config.title || "Vodafone Şampiyonlar Ligi"}</div>
             <div className="mt-1 text-[13px] font-semibold text-slate-600">
               {dateTr(config.startDate)} - {dateTr(config.endDate)} · <b>{remaining} gün kaldı</b>
-              {data.computedAt && !data.bekleniyor ? ` · Yayın: ${new Date(data.computedAt).toLocaleString("tr-TR")}` : ""}
+              {data.computedAt && !data.bekleniyor ? ` · Yayın: ${new Date(data.computedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}` : ""}
             </div>
           </div>
           {kaynak !== "test" && (
@@ -408,7 +408,7 @@ function VodafoneYarismaYonetim() {
             {busy ? "Çalışıyor..." : "Hesapla (test)"}
           </button>
           <span className="text-[11px] font-semibold text-slate-400">
-            Hesapla sonucu yalnız sana görünür. Mağazalar her gün 12:30 yayınını görür{published?.computedAt ? ` (son yayın: ${new Date(published.computedAt).toLocaleString("tr-TR")})` : ""}.
+            Hesapla sonucu yalnız sana görünür. Mağazalar her gün 12:30 yayınını görür{published?.computedAt ? ` (son yayın: ${new Date(published.computedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })})` : ""}.
           </span>
         </div>
         {message && (

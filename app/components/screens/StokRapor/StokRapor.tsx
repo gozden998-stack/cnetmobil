@@ -144,7 +144,7 @@ export default function StokRapor() {
           <div className="text-[18px] font-black text-slate-900">Stok Raporu</div>
           <div className="text-[12px] font-semibold text-slate-500">
             Stok = panelde AVAILABLE + WingSM IN_STOCK. Yenileme durumu son Garantili sorgusundan, online durumu panel kayıtlarından okunur (pazaryerine sorulmaz).
-            {rapor ? ` Hazırlanma: ${new Date(rapor.olusturuldu).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}` : ""}
+            {rapor ? ` Hazırlanma: ${new Date(rapor.olusturuldu).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "short", timeStyle: "short" })}` : ""}
           </div>
         </div>
         <button

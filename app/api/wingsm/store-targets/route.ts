@@ -21,8 +21,8 @@ export const revalidate = 0;
 const BRANCH_LABELS = ["CMR MERKEZ", "CMR CADDE", "CMR SARAY", "CMR KAPAKLI"];
 
 function currentPeriod() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  // Ay, Türkiye saatine göre belirlenir (sunucu UTC olsa da ay başı kaymaz).
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }).slice(0, 7);
 }
 
 async function ensureTable() {

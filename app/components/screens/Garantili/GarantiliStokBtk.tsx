@@ -22,7 +22,7 @@ type Ozet = { toplam: number; uygun: number; uygunDegil: number; sorgulanmamis: 
 type Filtre = "tumu" | "UYGUN" | "UYGUN_DEGIL" | "BEKLEYEN";
 
 const PAGE = 100;
-const dateTr = (value: string | null) => (value ? new Date(value).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "-");
+const dateTr = (value: string | null) => (value ? new Date(value).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "short", timeStyle: "short" }) : "-");
 
 export default function GarantiliStokBtk() {
   const [rows, setRows] = useState<Row[]>([]);

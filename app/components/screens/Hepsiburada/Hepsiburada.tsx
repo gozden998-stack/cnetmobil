@@ -25,7 +25,7 @@ const orderDate = (row: Row) => {
   const key = Object.keys(row).find((k) => /date|time/i.test(k) && typeof row[k] === "string");
   const d = key ? new Date(String(row[key])) : null;
 
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleString("tr-TR") : "-";
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" }) : "-";
 };
 
 // WingSM sıfır ürününü Hepsiburada'ya AÇAR (hızlı ürün ekleme). Bir seferde TEK ürün, gönderimden önce onay istenir.
@@ -393,7 +393,7 @@ export default function Hepsiburada() {
       setTotal(Number(payload.totalCount) || 0);
       setCounts(payload.counts && typeof payload.counts === "object" ? payload.counts : {});
       setOffset(nextOffset);
-      setCheckedAt(new Date().toLocaleTimeString("tr-TR"));
+      setCheckedAt(new Date().toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul" }));
     } catch (e: any) {
       setRows([]);
       setTotal(0);

@@ -28,7 +28,7 @@ function VodafoneMudurKarti({ mudur }: { mudur: Row }) {
         <div className="text-[12px] font-semibold text-slate-500">
           Tekil cihaz (temlikli satış) ağırlıklı toplamı: Samsung ×{fmt(weight.samsung, 2)} + Samsung premium (S / Fold / Flip) ×{fmt(weight.premium, 2)} + diğer marka ×{fmt(weight.diger, 0)}. Oran = {dateTr(range?.from)} - {dateTr(range?.to)} toplamı ÷{" "}
           {base ? `${dateTr(base.from)} - ${dateTr(base.to)}` : "önceki dönem"} toplamı. Oranı en yüksek mağazanın müdürü kazanır.
-          {mudur?.computedAt ? ` · Son güncelleme: ${new Date(mudur.computedAt).toLocaleString("tr-TR")}` : ""}
+          {mudur?.computedAt ? ` · Son güncelleme: ${new Date(mudur.computedAt).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}` : ""}
         </div>
       </div>
 

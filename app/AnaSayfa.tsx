@@ -562,7 +562,7 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
         `${Math.round(Number(value) || 0).toLocaleString('tr-TR')} TL`;
 
     const getPriceDateTimeLabel = (changedAt: number) =>
-        new Date(changedAt).toLocaleString('tr-TR', {
+        new Date(changedAt).toLocaleString('tr-TR', { timeZone: "Europe/Istanbul",
             day: 'numeric',
             month: 'long',
             year: 'numeric',
@@ -1164,12 +1164,12 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
     const bugun = new Date();
     const saat = bugun.getHours();
     const selamlama = saat < 12 ? 'Günaydın' : saat < 18 ? 'İyi Günler' : 'İyi Akşamlar';
-    const tarihMetni = bugun.toLocaleDateString('tr-TR', {
+    const tarihMetni = bugun.toLocaleDateString('tr-TR', { timeZone: "Europe/Istanbul",
         day: 'numeric',
         month: 'long',
         year: 'numeric'
     });
-    const gunMetni = bugun.toLocaleDateString('tr-TR', { weekday: 'long' });
+    const gunMetni = bugun.toLocaleDateString('tr-TR', { timeZone: "Europe/Istanbul", weekday: 'long' });
 
     const chartDayCount = Math.max(1, daysInMonth || 31);
     const chartCurrentDay = Math.max(1, Math.min(currentDay || 1, chartDayCount));
@@ -1623,7 +1623,7 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
                                 <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-[11px]">
                                     <span className="font-bold text-slate-400">Değişiklik zamanı</span>
                                     <span className="font-black text-slate-700">
-                                        {new Date(selectedPriceNotification.changedAt).toLocaleString('tr-TR')}
+                                        {new Date(selectedPriceNotification.changedAt).toLocaleString('tr-TR', { timeZone: "Europe/Istanbul" })}
                                     </span>
                                 </div>
                             </div>

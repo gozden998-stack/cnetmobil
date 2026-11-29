@@ -2167,7 +2167,8 @@ export default function Online() {
                 ? new Date(
                     item.updated_at
                   ).toLocaleString(
-                    "tr-TR"
+                    "tr-TR",
+                    { timeZone: "Europe/Istanbul" }
                   )
                 : "",
           });

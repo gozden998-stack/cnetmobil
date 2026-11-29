@@ -8,6 +8,25 @@ import {
   type CihazTalepBulkRow,
 } from "./cihazTalepExcel";
 
+// Veritabanından gelen ISO zamanı (UTC) Türkiye saatiyle "gg.aa.yyyy ss:dd" yazar.
+// Tarih değilse (eski/elle girilmiş metin) olduğu gibi döner.
+function trTarihSaat(value: unknown): string {
+  const s = String(value ?? '').trim();
+  if (!s) return '';
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(s)) return s;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s;
+  return new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'Europe/Istanbul',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(d);
+}
+
 type CihazTalepProps = {
   cihazTalepData: any[][];
   setCihazTalepData: React.Dispatch<React.SetStateAction<any[][]>>;
@@ -241,8 +260,8 @@ const loadPostgresStock = async () => {
 
       if (request) {
         talepMagaza = String(request.requester_branch_code || '');
-        talepTarihi = String(request.requested_at || '');
-        kararTarihi = String(
+        talepTarihi = trTarihSaat(request.requested_at);
+        kararTarihi = trTarihSaat(
           request.sent_at ||
           request.decision_at ||
           request.completed_at ||
@@ -1686,7 +1705,7 @@ const aktifTalepleriExcelIndir = () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `aktif_talepler_${new Date().toISOString().slice(0,10)}.csv`;
+  a.download = `aktif_talepler_${new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Istanbul' })}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 };
@@ -2307,7 +2326,7 @@ const handleTalepKaydiSil = async (rowIndex: number, cihazAdi: string, magaza: s
     if (!value) return '-';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return String(value);
-    return date.toLocaleString('tr-TR');
+    return trTarihSaat(date.toISOString());
   };
 
   return (
@@ -2542,14 +2561,14 @@ const handleTalepKaydiSil = async (rowIndex: number, cihazAdi: string, magaza: s
               );
 
             const todayText =
-              new Date().toLocaleDateString('tr-TR', {
+              new Date().toLocaleDateString('tr-TR', { timeZone: "Europe/Istanbul",
                 day: '2-digit',
                 month: 'long',
                 year: 'numeric',
               });
 
             const timeText =
-              new Date().toLocaleTimeString('tr-TR', {
+              new Date().toLocaleTimeString('tr-TR', { timeZone: "Europe/Istanbul",
                 hour: '2-digit',
                 minute: '2-digit',
               });
@@ -4518,7 +4537,7 @@ const handleTalepKaydiSil = async (rowIndex: number, cihazAdi: string, magaza: s
               const pil = row[3] || '-';
               const grade = row[4] || '-';
               const imei = row[15] || '-';
-              const tarihSaat = row[10] || new Date().toLocaleString('tr-TR');
+              const tarihSaat = row[10] || new Date().toLocaleString('tr-TR', { timeZone: "Europe/Istanbul" });
               const talepAdedi = Math.max(1, Number(row[14]) || 1);
               const isProcessing = gonderildiLoadingIndex === rowIndex || redLoadingIndex === rowIndex;
 
