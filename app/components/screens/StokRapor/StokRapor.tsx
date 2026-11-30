@@ -21,7 +21,23 @@ type GradeOzet = {
 
 type DepoOzet = { depo: string; toplam: number; uygun: number; uygunDegil: number; sorgulanmamis: number; onlineAcik: number; gradeler: Record<string, number> };
 
+type N11Ozet = {
+  acikIlan: number;
+  acikAdet: number;
+  stokluIlan: number;
+  stokluAdet: number;
+  fazlaAdet: number;
+  stokDisiIlan: number;
+  stokDisiAdet: number;
+  imeisizIlan: number;
+  imeisizAdet: number;
+  havuzIlan: number;
+  havuzAdet: number;
+  stokDisiListe: { imei: string; baslik: string; adet: number; cihazDurumu: string }[];
+};
+
 type Rapor = {
+  n11?: N11Ozet | null;
   toplam: number;
   btk: Record<BtkGrup, number>;
   onlineAcik: number;
@@ -169,6 +185,52 @@ export default function StokRapor() {
             <Kart etiket="Yenilemeye uygun" deger={rapor.btk.UYGUN} alt={`%${yuzde(rapor.btk.UYGUN, rapor.toplam)} · ${sayi(rapor.btk.SORGULANMAMIS)} sorgulanmamış`} renk={COLOR.uygun} />
             <Kart etiket="Uygun ama online kapalı" deger={rapor.uygunAmaKapali} alt="satışa açılabilir" renk="#ea580c" />
           </div>
+
+          {rapor.n11 && (
+            <Kutu
+              baslik="N11 stok uyumu"
+              alt="N11 panelindeki 'adet' ile bu rapordaki 'cihaz' aynı şey değil: rapor IMEI başına bir cihaz sayar. Aradaki fark aşağıda açıklanır."
+            >
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                <Kart etiket="N11 açık ilan" deger={rapor.n11.acikIlan} alt={`${sayi(rapor.n11.acikAdet)} adet (N11 paneliyle aynı)`} renk={COLOR.acik} />
+                <Kart etiket="Stoklu cihaz" deger={rapor.n11.stokluIlan} alt="IMEI + panelde stokta (rapora giren)" renk={COLOR.uygun} />
+                <Kart etiket="Fazla adet" deger={rapor.n11.fazlaAdet} alt="tek IMEI'de 1'den fazla" renk={rapor.n11.fazlaAdet > 0 ? "#ea580c" : undefined} />
+                <Kart etiket="Stokta yok, N11'de açık" deger={rapor.n11.stokDisiIlan} alt={`${sayi(rapor.n11.stokDisiAdet)} adet · satılmış/kayıp`} renk={rapor.n11.stokDisiIlan > 0 ? COLOR.degil : undefined} />
+                <Kart etiket="IMEI'siz / havuz" deger={rapor.n11.imeisizIlan + rapor.n11.havuzIlan} alt={`${sayi(rapor.n11.imeisizAdet + rapor.n11.havuzAdet)} adet`} />
+              </div>
+
+              {rapor.n11.stokDisiListe.length > 0 && (
+                <div className="mt-5">
+                  <div className="mb-2 text-[13px] font-black text-slate-800">
+                    Stokta olmayıp N11'de açık duran ilanlar ({sayi(rapor.n11.stokDisiIlan)}
+                    {rapor.n11.stokDisiIlan > rapor.n11.stokDisiListe.length ? `, ilk ${sayi(rapor.n11.stokDisiListe.length)} gösteriliyor` : ""})
+                  </div>
+                  <div className="max-h-[360px] overflow-auto rounded-xl border border-slate-100">
+                    <table className="w-full min-w-[640px] text-[13px]">
+                      <thead className="sticky top-0 bg-white">
+                        <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
+                          <th className="px-3 py-2">IMEI</th>
+                          <th className="px-3 py-2">İlan</th>
+                          <th className="px-3 py-2 text-right">Adet</th>
+                          <th className="px-3 py-2">Cihaz durumu (panel / WingSM / depo)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rapor.n11.stokDisiListe.map((item) => (
+                          <tr key={item.imei} className="border-t border-slate-100">
+                            <td className="px-3 py-1.5 font-mono text-[12px] font-bold text-slate-700">{item.imei}</td>
+                            <td className="px-3 py-1.5 font-semibold text-slate-600">{item.baslik}</td>
+                            <td className="px-3 py-1.5 text-right font-black text-slate-800">{sayi(item.adet)}</td>
+                            <td className="px-3 py-1.5 font-bold text-rose-600">{item.cihazDurumu}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </Kutu>
+          )}
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             {rapor.gradeler.map((g) => (

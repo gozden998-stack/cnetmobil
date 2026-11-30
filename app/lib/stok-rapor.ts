@@ -40,7 +40,30 @@ export type GradeOzet = {
 
 export type DepoOzet = { depo: string; toplam: number; uygun: number; uygunDegil: number; sorgulanmamis: number; onlineAcik: number; gradeler: Record<string, number> };
 
+// N11'de satışta görünen ilanların stokla uyumu (adet != cihaz farkını açıklar)
+export type N11StokDisi = { imei: string; baslik: string; adet: number; cihazDurumu: string };
+
+export type N11Ozet = {
+  acikIlan: number;
+  acikAdet: number;
+  // Stok kodu IMEI ve cihaz panelde stokta (Online açık sayısına giren cihazlar)
+  stokluIlan: number;
+  stokluAdet: number;
+  // Tek IMEI'li ilanda 1'den fazla adet (aynı cihazın fazladan satılabilmesi)
+  fazlaAdet: number;
+  // Stok kodu IMEI ama cihaz stokta değil (satılmış / kayıp) ve N11'de hâlâ açık
+  stokDisiIlan: number;
+  stokDisiAdet: number;
+  // Stok kodu IMEI değil ve havuz değil
+  imeisizIlan: number;
+  imeisizAdet: number;
+  havuzIlan: number;
+  havuzAdet: number;
+  stokDisiListe: N11StokDisi[];
+};
+
 export type StokRapor = {
+  n11: N11Ozet | null;
   toplam: number;
   btk: Record<BtkGrup, number>;
   onlineAcik: number;
@@ -78,6 +101,7 @@ export function buildRapor(rows: RaporSatir[], olusturuldu = new Date().toISOStr
   const depoMap = new Map<string, DepoOzet>();
 
   const total: StokRapor = {
+    n11: null,
     toplam: rows.length,
     btk: emptyBtk(),
     onlineAcik: 0,
@@ -195,5 +219,84 @@ export async function getStokRapor(pool: Pool): Promise<StokRapor> {
     };
   });
 
-  return buildRapor(rows);
+  const rapor = buildRapor(rows);
+
+  // N11 uyum özeti rapora ek bilgidir; hata verirse rapor yine açılır.
+  try {
+    rapor.n11 = await getN11Ozet(pool);
+  } catch (error) {
+    console.error("STOK RAPOR N11 OZET ERROR:", error);
+  }
+
+  return rapor;
+}
+
+// Online ekranındaki "satışta" tanımıyla aynı: N11 ürün kodu var, SYNCED, Active, On_Sale, adet > 0
+const N11_ACIK_WHERE = `
+  l.channel = 'N11'
+  AND l.external_product_id IS NOT NULL
+  AND l.sync_status = 'SYNCED'
+  AND UPPER(COALESCE(l.product_status, '')) = 'ACTIVE'
+  AND UPPER(COALESCE(l.sale_status, '')) = 'ON_SALE'
+  AND COALESCE(l.quantity, 0) > 0
+`;
+
+const STOKTA_VAR = `EXISTS (
+  SELECT 1 FROM public.stock_devices d
+  WHERE d.imei = l.external_stock_code AND d.status = 'AVAILABLE' AND d.wing_status = 'IN_STOCK'
+)`;
+
+export async function getN11Ozet(pool: Pool): Promise<N11Ozet> {
+  const ozet = await pool.query(
+    `SELECT
+       CASE
+         WHEN l.external_stock_code ~ '^[0-9]{15}$' THEN CASE WHEN ${STOKTA_VAR} THEN 'STOKLU' ELSE 'STOKDISI' END
+         WHEN jsonb_typeof(l.raw_data -> 'availableImeis') = 'array' THEN 'HAVUZ'
+         ELSE 'IMEISIZ'
+       END AS grup,
+       count(*)::int AS ilan,
+       COALESCE(sum(l.quantity), 0)::int AS adet,
+       COALESCE(sum(GREATEST(l.quantity - 1, 0)), 0)::int AS fazla
+     FROM public.online_listings l
+     WHERE ${N11_ACIK_WHERE}
+     GROUP BY 1`
+  );
+
+  const liste = await pool.query(
+    `SELECT l.external_stock_code AS imei,
+            COALESCE(NULLIF(l.title, ''), TRIM(CONCAT_WS(' ', l.brand, l.model, l.memory, l.color))) AS baslik,
+            COALESCE(l.quantity, 0)::int AS adet,
+            (SELECT CONCAT_WS(' / ', d.status, d.wing_status, d.current_branch_code)
+               FROM public.stock_devices d WHERE d.imei = l.external_stock_code ORDER BY d.id DESC LIMIT 1) AS cihaz_durumu
+     FROM public.online_listings l
+     WHERE ${N11_ACIK_WHERE}
+       AND l.external_stock_code ~ '^[0-9]{15}$'
+       AND NOT ${STOKTA_VAR}
+     ORDER BY l.updated_at DESC
+     LIMIT 300`
+  );
+
+  const byGrup = (grup: string) => ozet.rows.find((row: any) => row.grup === grup);
+  const ilan = (grup: string) => Number(byGrup(grup)?.ilan ?? 0);
+  const adet = (grup: string) => Number(byGrup(grup)?.adet ?? 0);
+
+  return {
+    acikIlan: ozet.rows.reduce((sum: number, row: any) => sum + Number(row.ilan), 0),
+    acikAdet: ozet.rows.reduce((sum: number, row: any) => sum + Number(row.adet), 0),
+    stokluIlan: ilan("STOKLU"),
+    stokluAdet: adet("STOKLU"),
+    fazlaAdet: Number(byGrup("STOKLU")?.fazla ?? 0),
+    stokDisiIlan: ilan("STOKDISI"),
+    stokDisiAdet: adet("STOKDISI"),
+    imeisizIlan: ilan("IMEISIZ"),
+    imeisizAdet: adet("IMEISIZ"),
+    havuzIlan: ilan("HAVUZ"),
+    havuzAdet: adet("HAVUZ"),
+    stokDisiListe: liste.rows.map((row: any) => ({
+      imei: String(row.imei),
+      baslik: String(row.baslik ?? ""),
+      adet: Number(row.adet) || 0,
+      cihazDurumu: String(row.cihaz_durumu ?? "") || "stok kaydı yok",
+    })),
+  };
 }

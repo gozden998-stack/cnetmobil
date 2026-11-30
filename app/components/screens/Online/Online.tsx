@@ -2396,9 +2396,9 @@ export default function Online() {
               <div className="flex items-center gap-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-lg text-emerald-700">◉</div>
                 <div>
-                  <div className="text-[10px] font-black uppercase tracking-wide text-slate-400">Fiziksel Stok</div>
+                  <div className="text-[10px] font-black uppercase tracking-wide text-slate-400">N11 Stok Adedi</div>
                   <div className="mt-1 text-[22px] font-black tracking-tight text-slate-950">{openDeviceCount}</div>
-                  <div className="text-[10px] font-semibold text-slate-400">Satıştaki toplam cihaz</div>
+                  <div className="text-[10px] font-semibold text-slate-400">Satıştaki ilanların adet toplamı</div>
                 </div>
               </div>
             </div>
@@ -2464,7 +2464,7 @@ export default function Online() {
                       : "text-slate-600 hover:bg-slate-50"
                   }`}
                 >
-                  Satışa Açık ({openN11ListingCount} ilan · {openDeviceCount} cihaz)
+                  Satışa Açık ({openN11ListingCount} ilan · {openDeviceCount} adet)
                 </button>
 
                 <button

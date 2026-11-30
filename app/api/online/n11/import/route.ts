@@ -1253,8 +1253,70 @@ async function importProducts(
         ]
       );
 
+    // ------------------------------------------------------------
+    // HAYALET (STOK KODU DEĞİŞMİŞ) KAYITLAR
+    //
+    // N11'de ürün numarası aynı kalıp stok kodu sonraki cihazın IMEI'siyle
+    // değişebiliyor. Import yeni stok koduyla kaydı güncelliyor; eski stok
+    // kodlu kayıt ise ürün numarası canlı listede olduğu için yukarıdaki
+    // temizlikte "bulundu" sayılıp quantity>0 ile açık kalıyordu ve aynı
+    // ürün iki kez sayılıyordu.
+    //
+    // Bu import turunda (aynı transaction: now() sabit) güncellenmiş başka bir
+    // kayıtla AYNI ürün numarasını paylaşan, bu turda güncellenmemiş açık
+    // kayıtları sadece PostgreSQL'de kapatır. N11'e yazma yok, silme yok.
+    // Havuz ilanlarına dokunmaz.
+    // ------------------------------------------------------------
+    const ghostResult =
+      await client.query(
+        `
+          UPDATE public.online_listings s
+          SET
+            quantity = 0,
+            sale_status = 'Out_Of_Stock',
+            sync_status = 'N11_NOT_FOUND',
+            last_error =
+              'N11 ürün numarası başka bir stok koduna geçti (eski kayıt kapatıldı).',
+            raw_data =
+              COALESCE(
+                s.raw_data,
+                '{}'::jsonb
+              )
+              || jsonb_build_object(
+                'n11NotFound',
+                true,
+                'n11NotFoundAt',
+                now()::text,
+                'n11NotFoundReason',
+                'PRODUCT_ID_REASSIGNED_TO_NEWER_STOCKCODE'
+              ),
+            updated_at = now()
+          WHERE s.channel = 'N11'
+            AND s.external_product_id IS NOT NULL
+            AND s.sync_status = 'SYNCED'
+            AND s.quantity > 0
+            AND s.last_synced_at < now()
+            AND COALESCE(
+              s.raw_data->>'poolStockIncreasePending',
+              'false'
+            ) <> 'true'
+            AND jsonb_typeof(
+              s.raw_data->'availableImeis'
+            ) IS DISTINCT FROM 'array'
+            AND EXISTS (
+              SELECT 1
+              FROM public.online_listings f
+              WHERE f.channel = 'N11'
+                AND f.external_product_id = s.external_product_id
+                AND f.id <> s.id
+                AND f.last_synced_at = now()
+            )
+        `
+      );
+
     notFoundClosed =
-      notFoundResult.rowCount || 0;
+      (notFoundResult.rowCount || 0) +
+      (ghostResult.rowCount || 0);
 
     await setChannelSyncState(client, 'SUCCESS', null, true);
 

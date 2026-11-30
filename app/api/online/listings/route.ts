@@ -2990,7 +2990,7 @@ export async function GET(request: NextRequest) {
         FROM public.online_listings
         WHERE channel = 'N11'
         ORDER BY updated_at DESC, id DESC
-        LIMIT 1000
+        LIMIT 5000
       `
     );
 
