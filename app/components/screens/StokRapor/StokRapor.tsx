@@ -24,15 +24,13 @@ type DepoOzet = { depo: string; toplam: number; uygun: number; uygunDegil: numbe
 type N11Ozet = {
   acikIlan: number;
   acikAdet: number;
-  stokluIlan: number;
-  stokluAdet: number;
-  fazlaAdet: number;
-  stokDisiIlan: number;
-  stokDisiAdet: number;
-  imeisizIlan: number;
-  imeisizAdet: number;
-  havuzIlan: number;
-  havuzAdet: number;
+  imeliAdet: number;
+  imeliStokta: number;
+  imeliTalepte: number;
+  imeliStokDisi: number;
+  imeliKayitsiz: number;
+  imesizAdet: number;
+  imesizIlan: number;
   stokDisiListe: { imei: string; baslik: string; adet: number; cihazDurumu: string }[];
 };
 
@@ -188,22 +186,22 @@ export default function StokRapor() {
 
           {rapor.n11 && (
             <Kutu
-              baslik="N11 stok uyumu"
-              alt="N11 panelindeki 'adet' ile bu rapordaki 'cihaz' aynı şey değil: rapor IMEI başına bir cihaz sayar. Aradaki fark aşağıda açıklanır."
+              baslik="N11 stok uyumu (IMEI bazlı)"
+              alt="N11 IMEI tutmaz: ilanda tek stok kodu (son girilen IMEI) ve adet vardır. IMEI'yi yalnızca stok kodundan bilebiliriz; adetin geri kalanı IMEI'siz görünür."
             >
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                <Kart etiket="N11 açık ilan" deger={rapor.n11.acikIlan} alt={`${sayi(rapor.n11.acikAdet)} adet (N11 paneliyle aynı)`} renk={COLOR.acik} />
-                <Kart etiket="Stoklu cihaz" deger={rapor.n11.stokluIlan} alt="IMEI + panelde stokta (rapora giren)" renk={COLOR.uygun} />
-                <Kart etiket="Fazla adet" deger={rapor.n11.fazlaAdet} alt="tek IMEI'de 1'den fazla" renk={rapor.n11.fazlaAdet > 0 ? "#ea580c" : undefined} />
-                <Kart etiket="Stokta yok, N11'de açık" deger={rapor.n11.stokDisiIlan} alt={`${sayi(rapor.n11.stokDisiAdet)} adet · satılmış/kayıp`} renk={rapor.n11.stokDisiIlan > 0 ? COLOR.degil : undefined} />
-                <Kart etiket="IMEI'siz / havuz" deger={rapor.n11.imeisizIlan + rapor.n11.havuzIlan} alt={`${sayi(rapor.n11.imeisizAdet + rapor.n11.havuzAdet)} adet`} />
+                <Kart etiket="N11 açık adet" deger={rapor.n11.acikAdet} alt={`${sayi(rapor.n11.acikIlan)} ilan (N11 paneliyle aynı)`} renk={COLOR.acik} />
+                <Kart etiket="IMEI'li adet" deger={rapor.n11.imeliAdet} alt="IMEI'si bilinen" />
+                <Kart etiket="IMEI'li, stokta" deger={rapor.n11.imeliStokta} alt={`+${sayi(rapor.n11.imeliTalepte)} talepte · rapora giren`} renk={COLOR.uygun} />
+                <Kart etiket="IMEI'li, stokta değil" deger={rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz} alt={`${sayi(rapor.n11.imeliStokDisi)} satılmış/kayıp · ${sayi(rapor.n11.imeliKayitsiz)} kayıtsız`} renk={rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz > 0 ? COLOR.degil : undefined} />
+                <Kart etiket="IMEI'siz adet" deger={rapor.n11.imesizAdet} alt={`${sayi(rapor.n11.imesizIlan)} ilanda · IMEI bilinmiyor`} renk={rapor.n11.imesizAdet > 0 ? "#ea580c" : undefined} />
               </div>
 
               {rapor.n11.stokDisiListe.length > 0 && (
                 <div className="mt-5">
                   <div className="mb-2 text-[13px] font-black text-slate-800">
-                    Stokta olmayıp N11'de açık duran ilanlar ({sayi(rapor.n11.stokDisiIlan)}
-                    {rapor.n11.stokDisiIlan > rapor.n11.stokDisiListe.length ? `, ilk ${sayi(rapor.n11.stokDisiListe.length)} gösteriliyor` : ""})
+                    IMEI'si bilinip stokta olmayan, N11'de açık duran cihazlar ({sayi(rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz)}
+                    {rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz > rapor.n11.stokDisiListe.length ? `, ilk ${sayi(rapor.n11.stokDisiListe.length)} gösteriliyor` : ""})
                   </div>
                   <div className="max-h-[360px] overflow-auto rounded-xl border border-slate-100">
                     <table className="w-full min-w-[640px] text-[13px]">
@@ -211,8 +209,7 @@ export default function StokRapor() {
                         <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
                           <th className="px-3 py-2">IMEI</th>
                           <th className="px-3 py-2">İlan</th>
-                          <th className="px-3 py-2 text-right">Adet</th>
-                          <th className="px-3 py-2">Cihaz durumu (panel / WingSM / depo)</th>
+                          <th className="px-3 py-2">Cihaz durumu (panel / WingSM)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -220,7 +217,6 @@ export default function StokRapor() {
                           <tr key={item.imei} className="border-t border-slate-100">
                             <td className="px-3 py-1.5 font-mono text-[12px] font-bold text-slate-700">{item.imei}</td>
                             <td className="px-3 py-1.5 font-semibold text-slate-600">{item.baslik}</td>
-                            <td className="px-3 py-1.5 text-right font-black text-slate-800">{sayi(item.adet)}</td>
                             <td className="px-3 py-1.5 font-bold text-rose-600">{item.cihazDurumu}</td>
                           </tr>
                         ))}

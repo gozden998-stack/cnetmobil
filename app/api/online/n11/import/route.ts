@@ -1265,7 +1265,9 @@ async function importProducts(
     // Bu import turunda (aynı transaction: now() sabit) güncellenmiş başka bir
     // kayıtla AYNI ürün numarasını paylaşan, bu turda güncellenmemiş açık
     // kayıtları sadece PostgreSQL'de kapatır. N11'e yazma yok, silme yok.
-    // Havuz ilanlarına dokunmaz.
+    // Gerçek havuz ilanı her turda güncellendiği için bayatlamaz; eski stok
+    // kodlu kayıtlarda raw_data.availableImeis olsa da kapatılır.
+    // Havuz stok artışı bekleyen kayıtlara (poolStockIncreasePending) dokunmaz.
     // ------------------------------------------------------------
     const ghostResult =
       await client.query(
@@ -1300,9 +1302,6 @@ async function importProducts(
               s.raw_data->>'poolStockIncreasePending',
               'false'
             ) <> 'true'
-            AND jsonb_typeof(
-              s.raw_data->'availableImeis'
-            ) IS DISTINCT FROM 'array'
             AND EXISTS (
               SELECT 1
               FROM public.online_listings f
