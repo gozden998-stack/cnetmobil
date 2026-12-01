@@ -657,7 +657,14 @@ function getPurchasePriceCap(modelName: string, capacityLabel: string | undefine
   return rule ? rule.maxPrice : null;
 }
 
+// GEÇİCİ MUAFİYET (2026-12-01): bu şubelerin personeli IP kısıtına takılmaz (mağaza internetleri yok).
+// İnternet düzelince bu listeyi boşalt: IP kontrolü kendiliğinden geri gelir.
+// NOT: 'VODAFONE KANALI' tek ortak hesap olduğu için muafiyet Vodafone'un 4 mağazasının hepsini kapsar.
+const IP_MUAF_SUBELER: string[] = ['CMR MERKEZ', 'VODAFONE KANALI'];
+
 function personelIpYetkili(branch: string, currentIp: string) {
+  if (IP_MUAF_SUBELER.includes(branch)) return true;
+
   if (MASTER_IPLER.includes(currentIp)) return true;
 
   if (branch === PARTNER_BRANCH_KEY) return true;
@@ -1339,9 +1346,9 @@ export default function CnetmobilCmrFinalUltimate() {
             return;
           }
 
-          const ipRes = await fetch('https://api.ipify.org?format=json');
-          const ipData = await ipRes.json();
-          const currentIp = ipData.ip;
+          const currentIp = IP_MUAF_SUBELER.includes(branch)
+            ? ''
+            : String((await (await fetch('https://api.ipify.org?format=json')).json()).ip || '');
 
           if (personelIpYetkili(branch, currentIp)) {
             setSelectedBranch(branch);
@@ -1462,9 +1469,9 @@ export default function CnetmobilCmrFinalUltimate() {
         return;
       }
 
-      const ipRes = await fetch('https://api.ipify.org?format=json');
-      const ipData = await ipRes.json();
-      const currentIp = ipData.ip;
+      const currentIp = IP_MUAF_SUBELER.includes(matchedBranch)
+        ? ''
+        : String((await (await fetch('https://api.ipify.org?format=json')).json()).ip || '');
 
       if (personelIpYetkili(matchedBranch, currentIp)) {
         setSelectedBranch(matchedBranch);
