@@ -365,7 +365,18 @@ export default function WingsmDegerPuan() {
   const [reportState, setReportState] = useState<RowState>({ loading: false, error: "", success: "" });
   const [report, setReport] = useState<DegerPuanReport | null>(null);
 
-  const runReport = async () => {
+  // yayinla=false (varsayılan): sonuç yalnız yöneticiye gösterilir, personel ekranı değişmez.
+  // yayinla=true: sonuç personelin gördüğü kayda da yazılır (ay sonu raporunu paylaşmak için).
+  const runReport = async (yayinla = false) => {
+    if (
+      yayinla &&
+      !window.confirm(
+        `${reportBastar} - ${reportBittar} aralığı hesaplanacak ve PERSONELİN gördüğü Değer Puan raporunun yerine geçecek. Onaylıyor musun?`
+      )
+    ) {
+      return;
+    }
+
     setReportState({ loading: true, error: "", success: "" });
 
     try {
@@ -378,6 +389,7 @@ export default function WingsmDegerPuan() {
           bittar: reportBittar,
           gecenGun: reportGecenGun.trim(),
           ayToplamGun: reportAyToplamGun.trim(),
+          yayinla,
         }),
       });
 
@@ -388,7 +400,7 @@ export default function WingsmDegerPuan() {
       }
 
       setReport(payload as DegerPuanReport);
-      setReportState({ loading: false, error: "", success: "Hesaplandı." });
+      setReportState({ loading: false, error: "", success: yayinla ? "Hesaplandı ve personele yayınlandı." : "Hesaplandı (personele yayınlanmadı)." });
 
       window.setTimeout(() => setReportState((current) => ({ ...current, success: "" })), 2500);
     } catch (err) {
@@ -2091,8 +2103,9 @@ export default function WingsmDegerPuan() {
             <h1 className="text-2xl font-black">Değer Puan Raporu</h1>
             <p className="mt-1 text-sm text-slate-500">
               Seçilen tarih aralığında CMR&apos;nin 4 mağazası (Merkez, Cadde, Saray, Kapaklı) için WingSM
-              satışları yukarıdaki kurallara göre puanlanır. Hesaplama anlıktır — hiçbir yere kaydedilmez,
-              her seferinde yeniden hesaplanır.
+              satışları yukarıdaki kurallara göre puanlanır. HESAPLA yalnız sana gösterir, personelin gördüğü
+              rapora yazmaz. Personele yayın her gün 10:00&apos;da otomatik yapılır; ay sonu raporunu
+              &quot;HESAPLA VE PERSONELE YAYINLA&quot; ile sen paylaşırsın.
             </p>
           </div>
 
@@ -2140,11 +2153,20 @@ export default function WingsmDegerPuan() {
               </label>
               <button
                 type="button"
-                onClick={runReport}
+                onClick={() => void runReport(false)}
                 disabled={reportState.loading}
                 className="h-10 rounded-lg bg-blue-700 px-5 text-sm font-black text-white hover:bg-blue-800 disabled:opacity-50"
               >
                 {reportState.loading ? "HESAPLANIYOR..." : "HESAPLA"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void runReport(true)}
+                disabled={reportState.loading}
+                className="h-10 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs font-black text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+              >
+                HESAPLA VE PERSONELE YAYINLA
               </button>
 
               {report && (

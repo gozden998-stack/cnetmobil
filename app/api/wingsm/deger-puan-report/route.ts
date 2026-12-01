@@ -52,11 +52,15 @@ export async function POST(request: NextRequest) {
       return json({ success: false, error: "bastar (başlangıç tarihi) ve bittar (bitiş tarihi) zorunludur." }, 400);
     }
 
+    // Yönetici HESAPLA'sı varsayılan olarak YALNIZ yönetime gösterilir: personelin gördüğü kayıt
+    // (snapshot + geçmiş) değişmez. Personele yayın her gün otomatik hesapla yapılır; ay sonu raporunu
+    // yönetici "personele yayınla" ile (yayinla: true) bilerek paylaşır.
     const payload = await computeAndSaveDegerPuanReport({
       bastar: data.bastar,
       bittar: data.bittar,
       gecenGun: data.gecenGun,
       ayToplamGun: data.ayToplamGun,
+      skipSave: data.yayinla !== true,
     });
 
     return json(payload);
