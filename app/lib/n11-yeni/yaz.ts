@@ -86,8 +86,12 @@ async function gorevSonucunuBekle(pool: Pool, islemId: string, taskId: string, u
       return true;
     }
 
-    if (["FAIL", "REJECT", "PARTIAL_SUCCESS", "ERROR"].includes(durum) || detay.durum === "REJECT") {
-      const mesaj = satir?.nedenler.length ? satir.nedenler.join(" | ") : "N11 stok güncellemesini işlerken reddetti.";
+    // "1 sku işlenmeye alındı." gibi sıraya alma bilgisi ret değildir: sonuç netleşene kadar beklenir
+    const nedenMetni = (satir?.nedenler ?? []).join(" | ");
+    const sirada = nedenMetni.toLocaleLowerCase("tr-TR").includes("işlenmeye alındı");
+
+    if (!sirada && (["FAIL", "REJECT", "PARTIAL_SUCCESS", "ERROR"].includes(durum) || detay.durum === "REJECT")) {
+      const mesaj = `${nedenMetni || "N11 stok güncellemesini işlerken reddetti."} [görev: ${detay.durum} / ürün: ${durum || "-"}]`;
 
       await islemGuncelle(pool, islemId, "REDDEDILDI", taskId, mesaj);
 
