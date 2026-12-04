@@ -14,6 +14,7 @@ import type { Pool } from "pg";
 import { ensureN11YeniTables, islemEkle, islemGuncelle } from "./anahtar";
 import { n11GorevSorgula, n11UrunOlustur, n11YazmaAcik } from "./n11api";
 import { soapCagir, xmlBloklar, xmlDeger, xmlKac } from "./n11soap";
+import { renkGrubu } from "./renk";
 import { getN11UrunListe } from "./urunler";
 
 const norm = (value: unknown) =>
@@ -103,6 +104,11 @@ export function baslikHarfi(deger: unknown): string {
 }
 
 export const varyantAnahtari = (v: Varyant) => [v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza), v.renk, gradeEtiketi(v.grade) || v.grade, garantiEtiketi(v.garanti)].map(norm).join("|");
+
+// Renk eş anlamlı grupları renk.ts içinde (yalnız eşleştirmede kullanılır; katalog/ilan anahtarı değişmez)
+export { renkGrubu };
+
+export const eslesmeAnahtari = (v: Varyant) => [v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza), renkGrubu(v.renk), gradeEtiketi(v.grade) || v.grade, garantiEtiketi(v.garanti)].map(norm).join("|");
 
 const productMainId = (v: Varyant) =>
   ["CNET", v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza)]
@@ -229,8 +235,8 @@ export async function ilanCihazi(pool: Pool, imei: string): Promise<{ cihaz: Ila
 
 // Aynı varyant N11'de zaten varsa onu döndürür (yeni ilan yerine cihaz eklenir)
 export async function mevcutVaryant(pool: Pool, v: Varyant): Promise<MevcutUrun | null> {
-  const anahtar = varyantAnahtari(v);
-  const urun = (await getN11UrunListe(pool)).urunler.find((u) => varyantAnahtari({ marka: u.marka, model: u.model, hafiza: u.hafiza, renk: u.renk, grade: u.grade, garanti: u.garanti }) === anahtar);
+  const anahtar = eslesmeAnahtari(v);
+  const urun = (await getN11UrunListe(pool)).urunler.find((u) => eslesmeAnahtari({ marka: u.marka, model: u.model, hafiza: u.hafiza, renk: u.renk, grade: u.grade, garanti: u.garanti }) === anahtar);
 
   return urun ? { urunId: urun.urunId, baslik: urun.baslik, acik: urun.acik } : null;
 }

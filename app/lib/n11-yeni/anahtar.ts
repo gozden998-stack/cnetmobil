@@ -111,6 +111,18 @@ export async function ensureN11YeniTables(pool: Pool) {
   `);
   // Tablo daha önce (ek_imeiler olmadan) oluştuysa sütunu ekler
   await pool.query(`ALTER TABLE public.n11_yeni_bekleyen ADD COLUMN IF NOT EXISTS ek_imeiler TEXT[]`);
+  // Yöneticinin onayladığı renk eşleşmeleri: (marka, model, stoktaki renk) -> N11'deki renk. Toplu eklemede otomatik uygulanır
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.n11_yeni_renk_esleme (
+      marka TEXT NOT NULL,
+      model TEXT NOT NULL,
+      stok_renk TEXT NOT NULL,
+      n11_renk TEXT NOT NULL,
+      created_by TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (marka, model, stok_renk)
+    )
+  `);
   // Seçilen katalog ürünleri: aynı varyant için tekrar arama yapmadan kullanılır
   await pool.query(`
     CREATE TABLE IF NOT EXISTS public.n11_yeni_katalog (

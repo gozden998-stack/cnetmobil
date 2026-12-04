@@ -12,14 +12,14 @@ import type { Pool } from "pg";
 
 import { ensureN11YeniTables } from "./anahtar";
 import { cihazEkle } from "./ekle";
-import { baslikHarfi, bellekEtiketi, garantiEtiketi, gradeEtiketi, modelTemizle, varyantAnahtari, type Varyant } from "./ilan";
+import { baslikHarfi, bellekEtiketi, garantiEtiketi, eslesmeAnahtari, gradeEtiketi, modelTemizle, type Varyant } from "./ilan";
 import { getN11UrunListe } from "./urunler";
 
 const SINIR = 500;
 
 export type TopluSatir = {
   imei: string;
-  durum: "EKLENIR" | "YENI_ILAN" | "ENGEL";
+  durum: "EKLENIR" | "YENI_ILAN" | "RENK_SOR" | "ENGEL";
   varyant: Varyant | null;
   urunId: string;
   baslik: string;
@@ -28,15 +28,39 @@ export type TopluSatir = {
 
 export type TopluUrunGrubu = { urunId: string; baslik: string; imeiler: string[] };
 export type TopluYeniGrup = { anahtar: string; varyant: Varyant; imeiler: string[]; gradeBelirsiz: boolean };
+export type RenkAdayi = { urunId: string; baslik: string; renk: string; acik: boolean; devralindi: boolean };
+// Model/bellek/grade/garanti N11'de var ama renk eşleşmedi: yönetici hangi ürüne gideceğini seçer, seçim hatırlanır
+export type TopluRenkGrubu = TopluYeniGrup & { adaylar: RenkAdayi[] };
 
 export type TopluPlan = {
   satirlar: TopluSatir[];
   urunGruplari: TopluUrunGrubu[];
   yeniGruplar: TopluYeniGrup[];
-  ozet: { toplam: number; eklenecek: number; yeniIlan: number; engelli: number; tekrar: number };
+  renkGruplari: TopluRenkGrubu[];
+  ozet: { toplam: number; eklenecek: number; yeniIlan: number; renkSor: number; engelli: number; tekrar: number };
 };
 
 const text = (value: unknown) => String(value ?? "").trim();
+
+const renkEsKey = (marka: unknown, model: unknown, renk: unknown) => [marka, model, renk].map((x) => text(x).toLocaleLowerCase("tr-TR")).join("|");
+
+// Yöneticinin seçtiği renk eşleşmesini kaydeder (yalnız panel tablosu)
+export async function renkEslemeKaydet(pool: Pool, girdi: { marka: string; model: string; stokRenk: string; n11Renk: string }, kullanici: string): Promise<void> {
+  await ensureN11YeniTables(pool);
+
+  const marka = text(girdi.marka).toLocaleLowerCase("tr-TR");
+  const model = text(girdi.model).toLocaleLowerCase("tr-TR");
+  const stokRenk = text(girdi.stokRenk).toLocaleLowerCase("tr-TR");
+  const n11Renk = text(girdi.n11Renk);
+
+  if (!marka || !model || !stokRenk || !n11Renk) throw new Error("Marka, model, stok rengi ve N11 rengi gerekli.");
+
+  await pool.query(
+    `INSERT INTO public.n11_yeni_renk_esleme (marka, model, stok_renk, n11_renk, created_by) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (marka, model, stok_renk) DO UPDATE SET n11_renk = EXCLUDED.n11_renk, created_by = EXCLUDED.created_by, created_at = now()`,
+    [marka, model, stokRenk, n11Renk, kullanici]
+  );
+}
 
 // Satır başına grade yazılabilir: "350000000000001 A" / "350000000000001;B Kalite" (tek başına A/B/C harfi aranır)
 export function imeiListesiniAyikla(ham: string): { imeiler: string[]; tekrar: number; gradeler: Record<string, string> } {
@@ -69,7 +93,7 @@ export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0, grade
 
   const gecerliBicim = liste.filter((imei) => /^[0-9]{15}$/.test(imei));
 
-  const [stok, bagli, bekleyen, ilan, urunListesi] = await Promise.all([
+  const [stok, bagli, bekleyen, ilan, urunListesi, renkEsleme] = await Promise.all([
     pool.query(
       `SELECT DISTINCT ON (sd.imei) sd.imei, sd.brand, sd.model, sd.memory, sd.color, sd.grade, sd.warranty, sd.status, sd.wing_status
        FROM public.stock_devices sd WHERE sd.imei = ANY($1::text[])
@@ -80,7 +104,10 @@ export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0, grade
     pool.query(`SELECT imei FROM public.n11_yeni_bekleyen WHERE imei = ANY($1::text[]) AND durum IN ('BEKLIYOR', 'BAGLANDI')`, [gecerliBicim]),
     pool.query(`SELECT DISTINCT external_stock_code AS imei FROM public.online_listings WHERE channel = 'N11' AND external_stock_code = ANY($1::text[]) AND COALESCE(quantity, 0) > 0`, [gecerliBicim]),
     getN11UrunListe(pool),
+    pool.query(`SELECT marka, model, stok_renk, n11_renk FROM public.n11_yeni_renk_esleme`),
   ]);
+
+  const renkHaritasi = new Map<string, string>(renkEsleme.rows.map((row: any) => [renkEsKey(row.marka, row.model, row.stok_renk), String(row.n11_renk)]));
 
   const stokHaritasi = new Map<string, any>(stok.rows.map((row: any) => [String(row.imei), row]));
   const bagliSet = new Set(bagli.rows.map((row: any) => String(row.imei)));
@@ -88,16 +115,22 @@ export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0, grade
   const ilanSet = new Set(ilan.rows.map((row: any) => String(row.imei)));
 
   const urunAnahtari = new Map<string, (typeof urunListesi.urunler)[number]>();
+  const renksizUrunler = new Map<string, (typeof urunListesi.urunler)[number][]>();
 
   for (const urun of urunListesi.urunler) {
-    const anahtar = varyantAnahtari({ marka: urun.marka, model: urun.model, hafiza: urun.hafiza, renk: urun.renk, grade: urun.grade, garanti: urun.garanti });
+    const anahtar = eslesmeAnahtari({ marka: urun.marka, model: urun.model, hafiza: urun.hafiza, renk: urun.renk, grade: urun.grade, garanti: urun.garanti });
 
     if (!urunAnahtari.has(anahtar)) urunAnahtari.set(anahtar, urun);
+
+    const renksiz = eslesmeAnahtari({ marka: urun.marka, model: urun.model, hafiza: urun.hafiza, renk: "", grade: urun.grade, garanti: urun.garanti });
+
+    renksizUrunler.set(renksiz, [...(renksizUrunler.get(renksiz) ?? []), urun]);
   }
 
   const satirlar: TopluSatir[] = [];
   const urunGruplari = new Map<string, TopluUrunGrubu>();
   const yeniGruplar = new Map<string, TopluYeniGrup>();
+  const renkGruplari = new Map<string, TopluRenkGrubu>();
 
   for (const imei of liste) {
     const engel = (sebep: string): TopluSatir => ({ imei, durum: "ENGEL", varyant: null, urunId: "", baslik: "", sebep });
@@ -143,7 +176,8 @@ export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0, grade
       grade: gradeAdi,
       garanti: garantiEtiketi(row.warranty),
     };
-    const anahtar = varyantAnahtari(varyant);
+    const ogrenilenRenk = renkHaritasi.get(renkEsKey(varyant.marka, varyant.model, varyant.renk));
+    const anahtar = eslesmeAnahtari(ogrenilenRenk ? { ...varyant, renk: ogrenilenRenk } : varyant);
     const urun = urunAnahtari.get(anahtar);
 
     if (urun) {
@@ -161,6 +195,22 @@ export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0, grade
       continue;
     }
 
+    const adaylar = (renksizUrunler.get(eslesmeAnahtari({ ...varyant, renk: "" })) ?? [])
+      .slice()
+      .sort((a, b) => Number(b.acik) - Number(a.acik) || a.renk.localeCompare(b.renk, "tr"))
+      .slice(0, 15)
+      .map((aday) => ({ urunId: aday.urunId, baslik: aday.baslik, renk: aday.renk, acik: aday.acik, devralindi: aday.devralindi }));
+
+    if (adaylar.length > 0) {
+      satirlar.push({ imei, durum: "RENK_SOR", varyant, urunId: "", baslik: "", sebep: "" });
+
+      const renkGrup = renkGruplari.get(anahtar) ?? { anahtar, varyant, imeiler: [], gradeBelirsiz: gradeAdi === "", adaylar };
+
+      renkGrup.imeiler.push(imei);
+      renkGruplari.set(anahtar, renkGrup);
+      continue;
+    }
+
     satirlar.push({ imei, durum: "YENI_ILAN", varyant, urunId: "", baslik: "", sebep: "" });
 
     const grup = yeniGruplar.get(anahtar) ?? { anahtar, varyant, imeiler: [], gradeBelirsiz: gradeAdi === "" };
@@ -173,10 +223,12 @@ export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0, grade
     satirlar,
     urunGruplari: Array.from(urunGruplari.values()).sort((a, b) => a.baslik.localeCompare(b.baslik, "tr")),
     yeniGruplar: Array.from(yeniGruplar.values()).sort((a, b) => `${a.varyant.model} ${a.varyant.renk}`.localeCompare(`${b.varyant.model} ${b.varyant.renk}`, "tr")),
+    renkGruplari: Array.from(renkGruplari.values()).sort((a, b) => `${a.varyant.model} ${a.varyant.renk}`.localeCompare(`${b.varyant.model} ${b.varyant.renk}`, "tr")),
     ozet: {
       toplam: liste.length,
       eklenecek: satirlar.filter((satir) => satir.durum === "EKLENIR").length,
       yeniIlan: satirlar.filter((satir) => satir.durum === "YENI_ILAN").length,
+      renkSor: satirlar.filter((satir) => satir.durum === "RENK_SOR").length,
       engelli: satirlar.filter((satir) => satir.durum === "ENGEL").length,
       tekrar,
     },

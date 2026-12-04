@@ -9,7 +9,7 @@
 import { NextRequest } from "next/server";
 
 import { getPool, json, requireAdminSession } from "@/app/api/wingsm/score-rules/_shared";
-import { imeiListesiniAyikla, topluEkle, topluPlan } from "@/app/lib/n11-yeni/toplu";
+import { imeiListesiniAyikla, renkEslemeKaydet, topluEkle, topluPlan } from "@/app/lib/n11-yeni/toplu";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +35,16 @@ export async function POST(request: NextRequest) {
       const { imeiler, tekrar, gradeler } = imeiListesiniAyikla(String(body.metin ?? "").slice(0, 200_000));
 
       return json({ success: true, ...(await topluPlan(pool, imeiler, tekrar, { varsayilan: String(body.grade ?? ""), gradeler })) });
+    }
+
+    if (body?.action === "renk-esle") {
+      await renkEslemeKaydet(
+        pool,
+        { marka: String(body.marka ?? ""), model: String(body.model ?? ""), stokRenk: String(body.stokRenk ?? ""), n11Renk: String(body.n11Renk ?? "") },
+        `yonetici:${auth.session.userId ?? "-"}`
+      );
+
+      return json({ success: true });
     }
 
     if (body?.action === "ekle") {
