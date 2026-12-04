@@ -102,7 +102,7 @@ export function baslikHarfi(deger: unknown): string {
     .join(" ");
 }
 
-const varyantAnahtari = (v: Varyant) => [v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza), v.renk, gradeEtiketi(v.grade) || v.grade, garantiEtiketi(v.garanti)].map(norm).join("|");
+export const varyantAnahtari = (v: Varyant) => [v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza), v.renk, gradeEtiketi(v.grade) || v.grade, garantiEtiketi(v.garanti)].map(norm).join("|");
 
 const productMainId = (v: Varyant) =>
   ["CNET", v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza)]
@@ -377,9 +377,12 @@ export type IlanGirdisi = {
   vatRate: number;
   hazirlikGunu: number;
   kargoSablonu: string;
+  // Toplu eklemede aynı varyanttan, ilan oluşunca ürüne otomatik bağlanacak diğer IMEI'ler
+  ekImeiler?: string[];
 };
 
 export type IlanPlani = {
+  ekSayisi: number;
   gecerli: boolean;
   hatalar: string[];
   uyarilar: string[];
@@ -387,6 +390,23 @@ export type IlanPlani = {
   sku: Record<string, unknown> | null;
   yazmaAcik: boolean;
 };
+
+// Toplu eklemede ek IMEI'lerden ilan oluşunca ürüne bağlanabilecek olanlar (stokta, hiçbir N11 ürününe bağlı değil, ilan beklemiyor)
+async function ekImeiGecerli(pool: Pool, imeiler: string[]): Promise<string[]> {
+  const liste = Array.from(new Set(imeiler.map(text).filter((imei) => /^[0-9]{15}$/.test(imei))));
+
+  if (liste.length === 0) return [];
+
+  const sonuc = await pool.query(
+    `SELECT DISTINCT sd.imei FROM public.stock_devices sd
+     WHERE sd.imei = ANY($1::text[]) AND sd.status = 'AVAILABLE' AND sd.wing_status = 'IN_STOCK'
+       AND NOT EXISTS (SELECT 1 FROM public.n11_yeni_cihazlar c WHERE c.imei = sd.imei)
+       AND NOT EXISTS (SELECT 1 FROM public.n11_yeni_bekleyen b WHERE b.imei = sd.imei AND b.durum IN ('BEKLIYOR', 'BAGLANDI'))`,
+    [liste]
+  );
+
+  return sonuc.rows.map((row: any) => String(row.imei));
+}
 
 export async function ilanPlani(pool: Pool, girdi: IlanGirdisi): Promise<IlanPlani> {
   await ensureN11YeniTables(pool);
@@ -426,6 +446,11 @@ export async function ilanPlani(pool: Pool, girdi: IlanGirdisi): Promise<IlanPla
   if (!Number.isInteger(Number(girdi.hazirlikGunu)) || Number(girdi.hazirlikGunu) < 1 || Number(girdi.hazirlikGunu) > 30) hatalar.push("Hazırlık günü 1 ile 30 arasında olmalı.");
   if (!text(girdi.kargoSablonu)) hatalar.push("Kargo şablonu boş olamaz.");
 
+  const ekIstenen = Array.from(new Set((girdi.ekImeiler ?? []).map(text).filter((e) => e !== "" && e !== imei)));
+  const ekGecerli = ekIstenen.length > 0 ? await ekImeiGecerli(pool, ekIstenen) : [];
+
+  if (ekIstenen.length > ekGecerli.length) uyarilar.push(`${ekIstenen.length - ekGecerli.length} ek IMEI stokta değil ya da başka ürüne bağlı; ilan oluşunca bağlanmayacak.`);
+
   const ilanBasligiMetni = ilanBasligi(v);
 
   if (hatalar.length === 0 && varsayilan.kargoSablonu && text(girdi.kargoSablonu) !== varsayilan.kargoSablonu) uyarilar.push(`Kargo şablonu mağaza varsayılanından (${varsayilan.kargoSablonu}) farklı.`);
@@ -452,7 +477,7 @@ export async function ilanPlani(pool: Pool, girdi: IlanGirdisi): Promise<IlanPla
         }
       : null;
 
-  return { gecerli: hatalar.length === 0, hatalar, uyarilar, baslik: ilanBasligiMetni, sku, yazmaAcik: n11YazmaAcik() };
+  return { ekSayisi: ekGecerli.length, gecerli: hatalar.length === 0, hatalar, uyarilar, baslik: ilanBasligiMetni, sku, yazmaAcik: n11YazmaAcik() };
 }
 
 export type IlanAcSonucu = { taskId: string; baslik: string };
@@ -488,10 +513,12 @@ export async function ilanAc(pool: Pool, girdi: IlanGirdisi, kullanici: string):
 
     await islemGuncelle(pool, islemId, "GONDERILDI", sonuc.taskId, null);
 
+    const ekler = await ekImeiGecerli(pool, (girdi.ekImeiler ?? []).filter((e) => text(e) !== imei));
+
     await pool.query(
-      `INSERT INTO public.n11_yeni_bekleyen (imei, task_id, katalog_id, urun_adi, durum, created_by) VALUES ($1, $2, $3, $4, 'BEKLIYOR', $5)
-       ON CONFLICT (imei) DO UPDATE SET task_id = EXCLUDED.task_id, katalog_id = EXCLUDED.katalog_id, urun_adi = EXCLUDED.urun_adi, durum = 'BEKLIYOR', mesaj = NULL, urun_id = NULL, updated_at = now()`,
-      [imei, sonuc.taskId, text(girdi.katalogId), plan.baslik, kullanici]
+      `INSERT INTO public.n11_yeni_bekleyen (imei, task_id, katalog_id, urun_adi, durum, created_by, ek_imeiler) VALUES ($1, $2, $3, $4, 'BEKLIYOR', $5, $6)
+       ON CONFLICT (imei) DO UPDATE SET task_id = EXCLUDED.task_id, katalog_id = EXCLUDED.katalog_id, urun_adi = EXCLUDED.urun_adi, durum = 'BEKLIYOR', mesaj = NULL, urun_id = NULL, ek_imeiler = EXCLUDED.ek_imeiler, updated_at = now()`,
+      [imei, sonuc.taskId, text(girdi.katalogId), plan.baslik, kullanici, ekler]
     );
 
     // Seçilen katalog bu varyant için hatırlanır (sonraki aramada ilk sırada çıkar)

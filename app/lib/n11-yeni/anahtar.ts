@@ -103,11 +103,14 @@ export async function ensureN11YeniTables(pool: Pool) {
       durum TEXT NOT NULL DEFAULT 'BEKLIYOR',
       urun_id TEXT,
       mesaj TEXT,
+      ek_imeiler TEXT[],
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       created_by TEXT
     )
   `);
+  // Tablo daha önce (ek_imeiler olmadan) oluştuysa sütunu ekler
+  await pool.query(`ALTER TABLE public.n11_yeni_bekleyen ADD COLUMN IF NOT EXISTS ek_imeiler TEXT[]`);
   // Seçilen katalog ürünleri: aynı varyant için tekrar arama yapmadan kullanılır
   await pool.query(`
     CREATE TABLE IF NOT EXISTS public.n11_yeni_katalog (
@@ -127,7 +130,7 @@ export async function ensureN11YeniTables(pool: Pool) {
 export async function bekleyenleriBagla(pool: Pool): Promise<number> {
   await ensureN11YeniTables(pool);
 
-  const bekleyen = await pool.query(`SELECT imei FROM public.n11_yeni_bekleyen WHERE durum = 'BEKLIYOR'`);
+  const bekleyen = await pool.query(`SELECT imei, ek_imeiler FROM public.n11_yeni_bekleyen WHERE durum = 'BEKLIYOR'`);
   let baglanan = 0;
 
   for (const row of bekleyen.rows as any[]) {
@@ -144,6 +147,15 @@ export async function bekleyenleriBagla(pool: Pool): Promise<number> {
     await pool.query(`INSERT INTO public.n11_yeni_urunler (urun_id, imesiz_adet, updated_by) VALUES ($1, 0, 'otomatik') ON CONFLICT (urun_id) DO NOTHING`, [urunId]);
     await pool.query(`UPDATE public.n11_yeni_bekleyen SET durum = 'BAGLANDI', urun_id = $2, updated_at = now() WHERE imei = $1`, [imei, urunId]);
     baglanan += 1;
+
+    // Toplu eklemede aynı varyanttan sonra eklenecek IMEI'ler: stokta olanlar ürüne bağlanır (N11 adedi artırması ayrı, onaylı adım)
+    for (const ek of Array.isArray(row.ek_imeiler) ? (row.ek_imeiler as string[]) : []) {
+      const stokta = await pool.query(`SELECT 1 FROM public.stock_devices WHERE imei = $1 AND status = 'AVAILABLE' AND wing_status = 'IN_STOCK' LIMIT 1`, [String(ek)]);
+
+      if (stokta.rows.length > 0) {
+        await pool.query(`INSERT INTO public.n11_yeni_cihazlar (imei, urun_id, n11_acik, kaynak, updated_by) VALUES ($1, $2, true, 'ILAN', 'otomatik') ON CONFLICT (imei) DO NOTHING`, [String(ek), urunId]);
+      }
+    }
   }
 
   return baglanan;

@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
     vatRate: Number(body?.vatRate),
     hazirlikGunu: Number(body?.hazirlikGunu),
     kargoSablonu: String(body?.kargoSablonu ?? ""),
+    ekImeiler: Array.isArray(body?.ekImeiler) ? body.ekImeiler.map(String).slice(0, 500) : [],
   };
 
   try {

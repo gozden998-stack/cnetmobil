@@ -45,7 +45,8 @@ function garantiDuzelt(deger: string): string {
 
 const girdiSinifi = "mt-1 block h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-semibold outline-none focus:border-slate-400";
 
-export default function N11IlanAc() {
+// baslangicImei/ekImeiler: toplu eklemeden gelir (ilk IMEI için ilan açılır, aynı varyanttaki ek IMEI'ler ilan oluşunca otomatik bağlanır)
+export default function N11IlanAc({ baslangicImei, ekImeiler, onBitti }: { baslangicImei?: string; ekImeiler?: string[]; onBitti?: () => void } = {}) {
   const [imei, setImei] = useState("");
   const [cihaz, setCihaz] = useState<Cihaz | null>(null);
   const [engel, setEngel] = useState<string | null>(null);
@@ -85,6 +86,14 @@ export default function N11IlanAc() {
     void ilanlariYukle();
   }, [ilanlariYukle]);
 
+  useEffect(() => {
+    if (baslangicImei) {
+      setImei(baslangicImei);
+      void cihazGetir(baslangicImei);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baslangicImei]);
+
   const post = async (govde: Record<string, unknown>) => {
     setIslemde(true);
     setHata("");
@@ -105,7 +114,9 @@ export default function N11IlanAc() {
     }
   };
 
-  const cihazGetir = async () => {
+  const cihazGetir = async (imeiDegeri?: string) => {
+    const hedefImei = (imeiDegeri ?? imei).trim();
+
     setIslemde(true);
     setHata("");
     setMesaj("");
@@ -117,7 +128,7 @@ export default function N11IlanAc() {
     setPlan(null);
 
     try {
-      const response = await fetch(`/api/n11-yeni/ilan?imei=${encodeURIComponent(imei.trim())}`, { cache: "no-store", credentials: "same-origin" });
+      const response = await fetch(`/api/n11-yeni/ilan?imei=${encodeURIComponent(hedefImei)}`, { cache: "no-store", credentials: "same-origin" });
       const payload = await response.json().catch(() => null);
 
       if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
@@ -185,6 +196,7 @@ export default function N11IlanAc() {
     vatRate: Number(vatRate),
     hazirlikGunu: Number(hazirlik),
     kargoSablonu: kargo,
+    ekImeiler: ekImeiler ?? [],
   });
 
   const onizle = async () => {
@@ -208,6 +220,7 @@ export default function N11IlanAc() {
       setPlan(null);
       setImei("");
       await ilanlariYukle();
+      onBitti?.();
     }
   };
 
@@ -229,6 +242,11 @@ export default function N11IlanAc() {
         </div>
       </div>
 
+      {ekImeiler && ekImeiler.length > 0 && (
+        <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-[13px] font-bold text-violet-900">
+          Toplu ekleme: bu varyanttan {ekImeiler.length} IMEI daha var. İlan oluşunca onlar da otomatik bu ürüne bağlanacak.
+        </div>
+      )}
       {hata && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-bold text-rose-700">{hata}</div>}
       {mesaj && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-bold text-amber-800">{mesaj}</div>}
 

@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import N11Fiyatlar from "./N11Fiyatlar";
 import N11IlanAc from "./N11IlanAc";
+import N11TopluEkle from "./N11TopluEkle";
 import N11Iadeler from "./N11Iadeler";
 import N11Raporlar from "./N11Raporlar";
 import N11Siparisler from "./N11Siparisler";
@@ -171,7 +172,9 @@ function UrunlerEkrani() {
   const [detayHata, setDetayHata] = useState("");
   const [imeiArama, setImeiArama] = useState("");
   const [islemde, setIslemde] = useState(false);
-  const [gorunum, setGorunum] = useState<"liste" | "ilan" | "fiyatlar">("liste");
+  const [gorunum, setGorunum] = useState<"liste" | "ilan" | "fiyatlar" | "toplu">("liste");
+  const [topluMetin, setTopluMetin] = useState("");
+  const [ilanBaslangic, setIlanBaslangic] = useState<{ imei: string; ek: string[] } | null>(null);
   const [fiyatGirdi, setFiyatGirdi] = useState<{ urunId: string; satis: string; liste: string } | null>(null);
   const [fiyatPlani, setFiyatPlani] = useState<{ gecerli: boolean; sebep: string | null; uyari: string | null; yuzde: number | null; yeniSatis: number; yeniListe: number } | null>(null);
   const [fiyatYazmaAcik, setFiyatYazmaAcik] = useState(false);
@@ -480,13 +483,32 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
           type="button"
           onClick={() => {
             setGorunum("liste");
+            setIlanBaslangic(null);
             void yukle();
           }}
           className="text-[13px] font-bold text-slate-500 hover:text-slate-800"
         >
           ‹ Ürünlere dön
         </button>
-        {gorunum === "ilan" ? <N11IlanAc /> : <N11Fiyatlar />}
+        {gorunum === "ilan" ? (
+          <N11IlanAc
+            key={ilanBaslangic?.imei ?? "bos"}
+            baslangicImei={ilanBaslangic?.imei}
+            ekImeiler={ilanBaslangic?.ek}
+            onBitti={ilanBaslangic ? () => setGorunum("toplu") : undefined}
+          />
+        ) : gorunum === "toplu" ? (
+          <N11TopluEkle
+            baslangicMetin={topluMetin}
+            onMetin={setTopluMetin}
+            onIlanAc={(imei, ek) => {
+              setIlanBaslangic({ imei, ek });
+              setGorunum("ilan");
+            }}
+          />
+        ) : (
+          <N11Fiyatlar />
+        )}
       </div>
     );
   }
@@ -831,6 +853,9 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setGorunum("ilan")} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700">
             + İlan / cihaz ekle
+          </button>
+          <button type="button" onClick={() => setGorunum("toplu")} className="rounded-lg border border-violet-200 px-4 py-2 text-[13px] font-bold text-violet-700 hover:bg-violet-50">
+            Toplu cihaz ekle
           </button>
           <button type="button" onClick={() => setGorunum("fiyatlar")} className="rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50">
             Toplu fiyat (Excel)
