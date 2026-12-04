@@ -246,7 +246,7 @@ export async function getN11DevralAdaylari(pool: Pool): Promise<{ urunId: string
   }));
 }
 
-export type N11CihazKaynak = "GUNCEL_KOD" | "ESKI_KOD" | "HAVUZ_LISTESI";
+export type N11CihazKaynak = "GUNCEL_KOD" | "ESKI_KOD" | "HAVUZ_LISTESI" | "PANEL";
 
 export type N11CihazSatir = {
   imei: string;
@@ -342,9 +342,13 @@ export async function getN11UrunDetay(pool: Pool, urunId: string): Promise<N11Ur
     for (const imei of Array.isArray(row.liste) ? row.liste : []) add(text(imei), "HAVUZ_LISTESI");
   });
 
-  const imeiler = Array.from(kaynaklar.keys());
   const cihazlar: N11CihazSatir[] = [];
   const anahtar = await getAnahtarDurumu(pool);
+
+  // Panelden eklenen / devralınan / ilanla bağlanan cihazlar (N11 kayıtlarında görünmeyebilir)
+  for (const imei of anahtar.imeilerByUrun.get(id) ?? []) add(imei, "PANEL");
+
+  const imeiler = Array.from(kaynaklar.keys());
 
   if (imeiler.length > 0) {
     const stok = await pool.query(

@@ -59,7 +59,7 @@ type Cihaz = {
   n11Sayilir: boolean;
   kayitli: boolean;
   acik: boolean;
-  kaynaklar: ("GUNCEL_KOD" | "ESKI_KOD" | "HAVUZ_LISTESI")[];
+  kaynaklar: ("GUNCEL_KOD" | "ESKI_KOD" | "HAVUZ_LISTESI" | "PANEL")[];
 };
 
 type EklenebilirCihaz = { imei: string; marka: string; model: string; hafiza: string; renk: string; grade: string; garanti: string; pil: string; depo: string; oneri: boolean };
@@ -93,7 +93,7 @@ const DURUM_STIL: Record<string, string> = {
   DIGER: "bg-amber-50 text-amber-700",
 };
 
-const KAYNAK_ETIKET: Record<string, string> = { GUNCEL_KOD: "güncel stok kodu", ESKI_KOD: "eski stok kodu", HAVUZ_LISTESI: "havuz listesi" };
+const KAYNAK_ETIKET: Record<string, string> = { GUNCEL_KOD: "güncel stok kodu", ESKI_KOD: "eski stok kodu", HAVUZ_LISTESI: "havuz listesi", PANEL: "panelden eklendi" };
 
 function Etiket({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-bold ${className || "bg-slate-100 text-slate-600"}`}>{children}</span>;
