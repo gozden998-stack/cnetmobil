@@ -73,16 +73,45 @@ export function garantiEtiketi(value: unknown): string {
   return ham;
 }
 
-const varyantAnahtari = (v: Varyant) => [v.marka, v.model, bellekEtiketi(v.hafiza), v.renk, gradeEtiketi(v.grade) || v.grade, garantiEtiketi(v.garanti)].map(norm).join("|");
+// Stoktaki model adı kirli gelebilir ("YENILENMIS SAMSUNG GALAXY S24 FE"): "yenilenmiş" ve marka sözcükleri çıkarılır.
+export function modelTemizle(model: unknown, marka: unknown): string {
+  const markaN = norm(marka);
+
+  return text(model)
+    .split(" ")
+    .filter((parca) => parca !== "" && norm(parca) !== "yenilenmis" && !(markaN !== "" && norm(parca) === markaN))
+    .join(" ");
+}
+
+// Tamamı büyük harfle yazılmış metni N11 başlık biçimine çevirir ("GALAXY S24 FE" -> "Galaxy S24 FE", "SİYAH" -> "Siyah").
+// Rakam içeren ya da en çok 2 harfli sözcükler (S24, FE, SE) olduğu gibi kalır; iPhone özel durumdur.
+export function baslikHarfi(deger: unknown): string {
+  const metin = text(deger);
+
+  if (metin === "" || metin !== metin.toLocaleUpperCase("tr-TR")) return metin;
+
+  return metin
+    .split(" ")
+    .map((parca) => {
+      if (parca === "") return parca;
+      if (norm(parca) === "iphone") return "iPhone";
+      if (parca.length <= 2 || /[0-9]/.test(parca)) return parca;
+
+      return parca.charAt(0) + parca.slice(1).toLocaleLowerCase("tr-TR");
+    })
+    .join(" ");
+}
+
+const varyantAnahtari = (v: Varyant) => [v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza), v.renk, gradeEtiketi(v.grade) || v.grade, garantiEtiketi(v.garanti)].map(norm).join("|");
 
 const productMainId = (v: Varyant) =>
-  ["CNET", v.marka, v.model, bellekEtiketi(v.hafiza)]
+  ["CNET", v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza)]
     .map((parca) => norm(parca).toUpperCase())
     .filter(Boolean)
     .join("-")
     .slice(0, 120);
 
-export const ilanBasligi = (v: Varyant) => ["Yenilenmiş", v.marka, v.model, bellekEtiketi(v.hafiza), v.renk, gradeEtiketi(v.grade) || v.grade, garantiEtiketi(v.garanti)].map(text).filter(Boolean).join(" ");
+export const ilanBasligi = (v: Varyant) => ["Yenilenmiş", v.marka, modelTemizle(v.model, v.marka), bellekEtiketi(v.hafiza), v.renk, gradeEtiketi(v.grade) || v.grade, garantiEtiketi(v.garanti)].map(text).filter(Boolean).join(" ");
 
 // ------------------------------------------------------------ MAĞAZA VARSAYILANLARI
 
@@ -181,7 +210,14 @@ export async function ilanCihazi(pool: Pool, imei: string): Promise<{ cihaz: Ila
 
   const cihaz: IlanCihazi = {
     imei,
-    varyant: { marka: text(satir.brand), model: text(satir.model), hafiza: bellekEtiketi(satir.memory), renk: text(satir.color), grade, garanti: garantiEtiketi(satir.warranty) },
+    varyant: {
+      marka: baslikHarfi(satir.brand),
+      model: baslikHarfi(modelTemizle(satir.model, satir.brand)),
+      hafiza: bellekEtiketi(satir.memory),
+      renk: baslikHarfi(satir.color),
+      grade,
+      garanti: garantiEtiketi(satir.warranty),
+    },
     pil: satir.battery_percent === null || satir.battery_percent === undefined ? "" : `%${satir.battery_percent}`,
     depo: text(satir.current_branch_code),
     gradeBelirsiz: grade === "",
@@ -275,16 +311,17 @@ export async function katalogAra(pool: Pool, v: Varyant): Promise<{ adaylar: Kat
 
   if (!varsayilan.kategoriId) throw new Error("Yenilenmiş telefon kategorisi mevcut N11 ürünlerinden bulunamadı.");
 
+  const model = modelTemizle(v.model, v.marka);
   const hafiza = bellekEtiketi(v.hafiza);
   const grade = gradeEtiketi(v.grade) || v.grade;
   const garanti = garantiEtiketi(v.garanti);
 
   const basliklar = Array.from(
     new Set([
-      ["Yenilenmiş", v.marka, v.model, hafiza, grade, `(${garanti})`, v.renk],
-      ["Yenilenmiş", v.marka, v.model, hafiza, grade, garanti, v.renk],
-      ["Yenilenmiş", v.marka, v.model, hafiza],
-      ["Yenilenmiş", v.marka, v.model, hafiza, v.renk],
+      ["Yenilenmiş", v.marka, model, hafiza, grade, `(${garanti})`, v.renk],
+      ["Yenilenmiş", v.marka, model, hafiza, grade, garanti, v.renk],
+      ["Yenilenmiş", v.marka, model, hafiza],
+      ["Yenilenmiş", v.marka, model, hafiza, v.renk],
     ].map((parcalar) => parcalar.map(text).filter(Boolean).join(" ")))
   );
 
@@ -295,7 +332,7 @@ export async function katalogAra(pool: Pool, v: Varyant): Promise<{ adaylar: Kat
   ]);
 
   const hatirlananId = text(hatirlanan.rows[0]?.katalog_id);
-  const modelN = norm(v.model);
+  const modelN = norm(model);
   const hafizaN = norm(hafiza);
   const renkN = norm(v.renk);
   const gradeN = norm(grade);
@@ -356,7 +393,7 @@ export async function ilanPlani(pool: Pool, girdi: IlanGirdisi): Promise<IlanPla
 
   const hatalar: string[] = [];
   const uyarilar: string[] = [];
-  const v: Varyant = { marka: text(girdi.varyant?.marka), model: text(girdi.varyant?.model), hafiza: bellekEtiketi(girdi.varyant?.hafiza), renk: text(girdi.varyant?.renk), grade: gradeEtiketi(girdi.varyant?.grade) || text(girdi.varyant?.grade), garanti: garantiEtiketi(girdi.varyant?.garanti) };
+  const v: Varyant = { marka: text(girdi.varyant?.marka), model: modelTemizle(girdi.varyant?.model, girdi.varyant?.marka), hafiza: bellekEtiketi(girdi.varyant?.hafiza), renk: text(girdi.varyant?.renk), grade: gradeEtiketi(girdi.varyant?.grade) || text(girdi.varyant?.grade), garanti: garantiEtiketi(girdi.varyant?.garanti) };
   const imei = text(girdi.imei);
 
   if (!/^\d{15}$/.test(imei)) hatalar.push("IMEI 15 haneli olmalı.");

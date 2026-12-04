@@ -171,6 +171,10 @@ function UrunlerEkrani() {
   const [detayHata, setDetayHata] = useState("");
   const [imeiArama, setImeiArama] = useState("");
   const [islemde, setIslemde] = useState(false);
+  const [gorunum, setGorunum] = useState<"liste" | "ilan" | "fiyatlar">("liste");
+  const [fiyatGirdi, setFiyatGirdi] = useState<{ urunId: string; satis: string; liste: string } | null>(null);
+  const [fiyatPlani, setFiyatPlani] = useState<{ gecerli: boolean; sebep: string | null; uyari: string | null; yuzde: number | null; yeniSatis: number; yeniListe: number } | null>(null);
+  const [fiyatYazmaAcik, setFiyatYazmaAcik] = useState(false);
   const [mesaj, setMesaj] = useState("");
 
   const anahtarPost = useCallback(async (govde: Record<string, unknown>) => {
@@ -364,6 +368,48 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
 
   const aktifFiltreSayisi = Object.values(alan).filter(Boolean).length;
 
+  // Tek ürünün fiyatını önizle / N11'e gönder (N11'e gönderme varsayılan kapalı)
+  const fiyatIstegi = async (action: "plan" | "yaz", urun: Urun) => {
+    const girdi = fiyatGirdi && fiyatGirdi.urunId === urun.urunId ? fiyatGirdi : null;
+    const satis = Number(String(girdi?.satis ?? urun.fiyat ?? "").replace(",", "."));
+    const liste = girdi?.liste?.trim() ? Number(girdi.liste.replace(",", ".")) : null;
+
+    setIslemde(true);
+    setMesaj("");
+
+    try {
+      const response = await fetch("/api/n11-yeni/fiyat", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, satirlar: [{ urunId: urun.urunId, yeniSatis: satis, yeniListe: liste }] }),
+      });
+      const payload = await response.json().catch(() => null);
+
+      if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
+
+      if (action === "plan") {
+        setFiyatPlani(payload.plan?.[0] ?? null);
+        setFiyatYazmaAcik(Boolean(payload.yazmaAcik));
+      } else {
+        setMesaj(`Fiyat N11'e gönderildi (görev ${payload.taskId}). N11 işleyince fiyat bir sonraki yenilemede (en geç ~15 dk) burada güncellenir.`);
+        setFiyatPlani(null);
+        setFiyatGirdi(null);
+        await detayAc(urun.urunId, true);
+      }
+    } catch (e: any) {
+      setMesaj(e?.message || "Fiyat işlemi yapılamadı.");
+    } finally {
+      setIslemde(false);
+    }
+  };
+
+  const fiyatGonder = async (urun: Urun) => {
+    if (!window.confirm(`${urun.baslik}\n\nSatış fiyatı N11'de DEĞİŞTİRİLECEK (bu ürünün tüm cihazları için geçerli). Onaylıyor musun?`)) return;
+
+    await fiyatIstegi("yaz", urun);
+  };
+
   const gorunen = useMemo(() => {
     const q = arama.trim().toLocaleLowerCase("tr-TR");
     const enAz = alan.fiyatMin ? Number(alan.fiyatMin.replace(",", ".")) : null;
@@ -426,6 +472,25 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
   const sayfaSayisi = Math.max(1, Math.ceil(gorunen.length / SAYFA_BOYUT));
   const sayfaListe = gorunen.slice((sayfa - 1) * SAYFA_BOYUT, sayfa * SAYFA_BOYUT);
 
+  // ---------------------------------------------------------------- İLAN AÇ / TOPLU FİYAT (Ürünler içinden)
+  if (gorunum !== "liste") {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => {
+            setGorunum("liste");
+            void yukle();
+          }}
+          className="text-[13px] font-bold text-slate-500 hover:text-slate-800"
+        >
+          ‹ Ürünlere dön
+        </button>
+        {gorunum === "ilan" ? <N11IlanAc /> : <N11Fiyatlar />}
+      </div>
+    );
+  }
+
   // ---------------------------------------------------------------- DETAY
   if (secili) {
     const urun = detay?.urun ?? urunler.find((item) => item.urunId === secili) ?? null;
@@ -485,6 +550,58 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
 
         {detay && urun && (
           <>
+            {urun.acik && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[14px] font-black text-slate-900">Fiyat</div>
+                    <div className="text-[12px] font-semibold text-slate-500">
+                      N11&apos;de ürün başına tek fiyat vardır; fiyat bu ürünün tüm cihazları için geçerlidir. Şu an: satış {tl(urun.fiyat)} · liste {tl(urun.listeFiyat)}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-[12px] font-bold text-slate-600">
+                      Yeni satış (₺)
+                      <input
+                        value={fiyatGirdi && fiyatGirdi.urunId === urun.urunId ? fiyatGirdi.satis : urun.fiyat !== null ? String(urun.fiyat) : ""}
+                        onChange={(event) => {
+                          setFiyatGirdi({ urunId: urun.urunId, satis: event.target.value.replace(/[^0-9,.]/g, ""), liste: fiyatGirdi && fiyatGirdi.urunId === urun.urunId ? fiyatGirdi.liste : "" });
+                          setFiyatPlani(null);
+                        }}
+                        className="mt-1 block h-9 w-32 rounded-lg border border-slate-200 px-2 text-[13px] font-semibold"
+                      />
+                    </label>
+                    <label className="text-[12px] font-bold text-slate-600">
+                      Liste (₺, ops.)
+                      <input
+                        value={fiyatGirdi && fiyatGirdi.urunId === urun.urunId ? fiyatGirdi.liste : ""}
+                        onChange={(event) => {
+                          setFiyatGirdi({ urunId: urun.urunId, satis: fiyatGirdi && fiyatGirdi.urunId === urun.urunId ? fiyatGirdi.satis : urun.fiyat !== null ? String(urun.fiyat) : "", liste: event.target.value.replace(/[^0-9,.]/g, "") });
+                          setFiyatPlani(null);
+                        }}
+                        className="mt-1 block h-9 w-32 rounded-lg border border-slate-200 px-2 text-[13px] font-semibold"
+                      />
+                    </label>
+                    <button type="button" disabled={islemde || !fiyatGirdi || fiyatGirdi.urunId !== urun.urunId} onClick={() => void fiyatIstegi("plan", urun)} className="h-9 rounded-lg bg-slate-900 px-3 text-[12px] font-black text-white disabled:opacity-40">
+                      Önizle
+                    </button>
+                    {fiyatPlani?.gecerli && (
+                      <button type="button" disabled={islemde || !fiyatYazmaAcik} onClick={() => void fiyatGonder(urun)} className="h-9 rounded-lg bg-emerald-600 px-3 text-[12px] font-black text-white disabled:opacity-40">
+                        N11&apos;e gönder
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {fiyatPlani && (
+                  <div className={`mt-3 rounded-lg p-2.5 text-[13px] font-bold ${fiyatPlani.gecerli ? (fiyatPlani.uyari ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-700") : "bg-rose-50 text-rose-700"}`}>
+                    {fiyatPlani.gecerli
+                      ? `Yeni satış ${tl(fiyatPlani.yeniSatis)} · liste ${tl(fiyatPlani.yeniListe)}${fiyatPlani.yuzde !== null ? ` · değişim %${fiyatPlani.yuzde}` : ""}${fiyatPlani.uyari ? ` · ${fiyatPlani.uyari}` : ""}${fiyatYazmaAcik ? "" : " · N11'e gönderme şu an kapalı"}`
+                      : fiyatPlani.sebep}
+                  </div>
+                )}
+              </div>
+            )}
+
             {detay.plan && urun.devralindi && detay.plan.fark !== 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4">
                 <div>
@@ -711,7 +828,13 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-[20px] font-black text-slate-900">N11 Ürünleri</div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setGorunum("ilan")} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700">
+            + İlan / cihaz ekle
+          </button>
+          <button type="button" onClick={() => setGorunum("fiyatlar")} className="rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50">
+            Toplu fiyat (Excel)
+          </button>
           <button type="button" onClick={() => csvIndir(gorunen)} disabled={gorunen.length === 0} className="rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             Excel indir
           </button>
@@ -883,21 +1006,19 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
   );
 }
 
-// Üst sekmeler: Ürünler | Siparişler
+// Üst sekmeler: Siparişler | İadeler | Ürünler (ilan/cihaz ekleme ve fiyat değiştirme Ürünler içinde) | Sorular | Raporlar
 export default function N11Yeni() {
-  const [bolum, setBolum] = useState<"urunler" | "siparisler" | "iadeler" | "sorular" | "fiyatlar" | "raporlar" | "ilan">("urunler");
+  const [bolum, setBolum] = useState<"siparisler" | "iadeler" | "urunler" | "sorular" | "raporlar">("siparisler");
 
   return (
     <div className="space-y-4">
       <div className="flex gap-2">
         {(
           [
-            ["urunler", "Ürünler"],
             ["siparisler", "Siparişler"],
             ["iadeler", "İadeler"],
+            ["urunler", "Ürünler"],
             ["sorular", "Sorular"],
-            ["ilan", "İlan aç"],
-            ["fiyatlar", "Fiyatlar"],
             ["raporlar", "Raporlar"],
           ] as const
         ).map(([id, etiket]) => (
@@ -912,7 +1033,7 @@ export default function N11Yeni() {
         ))}
       </div>
 
-      {bolum === "urunler" ? <UrunlerEkrani /> : bolum === "siparisler" ? <N11Siparisler /> : bolum === "iadeler" ? <N11Iadeler /> : bolum === "sorular" ? <N11Sorular /> : bolum === "ilan" ? <N11IlanAc /> : bolum === "fiyatlar" ? <N11Fiyatlar /> : <N11Raporlar />}
+      {bolum === "siparisler" ? <N11Siparisler /> : bolum === "iadeler" ? <N11Iadeler /> : bolum === "urunler" ? <UrunlerEkrani /> : bolum === "sorular" ? <N11Sorular /> : <N11Raporlar />}
     </div>
   );
 }

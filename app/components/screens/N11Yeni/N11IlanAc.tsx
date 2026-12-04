@@ -36,6 +36,13 @@ function Etiket({ children, className = "" }: { children: React.ReactNode; class
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-bold ${className || "bg-slate-100 text-slate-600"}`}>{children}</span>;
 }
 
+// "12AY", "12 ay" -> "12 Ay Garantili" (yalnız ay sayısı anlaşılırsa; aksi halde olduğu gibi bırakır)
+function garantiDuzelt(deger: string): string {
+  const sade = deger.toLocaleLowerCase("tr-TR").split(" ").join("").replace("garantili", "").replace("ay", "");
+
+  return sade !== "" && sade.length <= 2 && !Number.isNaN(Number(sade)) ? `${Number(sade)} Ay Garantili` : deger;
+}
+
 const girdiSinifi = "mt-1 block h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-semibold outline-none focus:border-slate-400";
 
 export default function N11IlanAc() {
@@ -275,7 +282,7 @@ export default function N11IlanAc() {
               </label>
               <label className="text-[12px] font-bold text-slate-600">
                 Garanti
-                <input value={varyant.garanti} onChange={(event) => degisti("garanti", event.target.value)} placeholder="12 Ay Garantili" className={girdiSinifi} />
+                <input value={varyant.garanti} onChange={(event) => degisti("garanti", event.target.value)} onBlur={() => degisti("garanti", garantiDuzelt(varyant.garanti))} placeholder="12 Ay Garantili" className={girdiSinifi} />
               </label>
             </div>
             <div className="text-[12px] font-semibold text-slate-400">
@@ -306,7 +313,7 @@ export default function N11IlanAc() {
                   <table className="w-full text-[13px]">
                     <tbody>
                       {adaylar.map((aday) => {
-                        const secilemez = aday.kullanilmis || !aday.yenilenmis;
+                        const secilemez = aday.kullanilmis || !aday.yenilenmis || !aday.eslesme.model;
 
                         return (
                           <tr key={aday.katalogId} className={`border-t border-slate-100 first:border-t-0 ${secilemez ? "opacity-60" : ""}`}>
@@ -322,6 +329,7 @@ export default function N11IlanAc() {
                                 {aday.hatirlanan && <Etiket className="bg-violet-50 text-violet-700">Daha önce seçildi</Etiket>}
                                 {aday.kullanilmis && <Etiket className="bg-rose-50 text-rose-700">Mağazada kullanılıyor</Etiket>}
                                 {!aday.yenilenmis && <Etiket className="bg-rose-50 text-rose-700">Yenilenmiş değil</Etiket>}
+                                {!aday.eslesme.model && <Etiket className="bg-rose-50 text-rose-700">Model farklı</Etiket>}
                                 {aday.eslesme.renk && <Etiket className="bg-emerald-50 text-emerald-700">Renk</Etiket>}
                                 {aday.eslesme.hafiza && <Etiket className="bg-emerald-50 text-emerald-700">Hafıza</Etiket>}
                                 {aday.eslesme.grade && <Etiket className="bg-emerald-50 text-emerald-700">Grade</Etiket>}
