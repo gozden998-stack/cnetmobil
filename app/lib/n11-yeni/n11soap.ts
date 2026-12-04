@@ -2,12 +2,12 @@
 //
 // CNETMOBIL - "N11 (Yeni)" N11 SOAP istemcisi (İade ve Ürün/Soru servisleri)
 // Uç adresler N11'in herkese açık WSDL dosyalarındaki soap:address değerleridir:
-//   https://api.n11.com/ws/returnService/    https://api.n11.com/ws/productService/
+//   https://api.n11.com/ws/returnService/    https://api.n11.com/ws/productService/    https://api.n11.com/ws/catalogService/
 // Yazan işlemler (onay, erteleme, ret, soru cevabı) çağıran modüllerde n11YazmaAcik() ile kapalıdır.
 
 const TABAN = "https://api.n11.com/ws";
 
-export type SoapServis = "returnService" | "productService";
+export type SoapServis = "returnService" | "productService" | "catalogService";
 
 export function xmlKac(value: unknown): string {
   return String(value ?? "")

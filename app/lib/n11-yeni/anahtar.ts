@@ -93,7 +93,60 @@ export async function ensureN11YeniTables(pool: Pool) {
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS n11_yeni_atamalar_imei_aktif ON public.n11_yeni_atamalar (imei) WHERE durum = 'ATANDI'`);
   await pool.query(`CREATE INDEX IF NOT EXISTS n11_yeni_atamalar_satir_idx ON public.n11_yeni_atamalar (order_line_id)`);
 
+  // Panelden N11'e gönderilen yeni ilanlar: N11 ürünü oluşturup bir sonraki yenilemede ürün numarası gelince IMEI otomatik bağlanır
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.n11_yeni_bekleyen (
+      imei TEXT PRIMARY KEY,
+      task_id TEXT,
+      katalog_id TEXT,
+      urun_adi TEXT,
+      durum TEXT NOT NULL DEFAULT 'BEKLIYOR',
+      urun_id TEXT,
+      mesaj TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      created_by TEXT
+    )
+  `);
+  // Seçilen katalog ürünleri: aynı varyant için tekrar arama yapmadan kullanılır
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.n11_yeni_katalog (
+      anahtar TEXT PRIMARY KEY,
+      katalog_id TEXT NOT NULL,
+      kategori_id TEXT,
+      baslik TEXT,
+      usc TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+
   hazir = true;
+}
+
+// Panelden açılan ilanın N11 ürünü oluştuysa (stok kodu = IMEI olan ürün numarası geldi) IMEI'yi ürüne bağlar ve ürünü devralır.
+export async function bekleyenleriBagla(pool: Pool): Promise<number> {
+  await ensureN11YeniTables(pool);
+
+  const bekleyen = await pool.query(`SELECT imei FROM public.n11_yeni_bekleyen WHERE durum = 'BEKLIYOR'`);
+  let baglanan = 0;
+
+  for (const row of bekleyen.rows as any[]) {
+    const imei = String(row.imei);
+    const ilan = await pool.query(
+      `SELECT external_product_id FROM public.online_listings WHERE channel = 'N11' AND external_stock_code = $1 AND external_product_id IS NOT NULL ORDER BY last_synced_at DESC NULLS LAST, id DESC LIMIT 1`,
+      [imei]
+    );
+    const urunId = ilan.rows[0]?.external_product_id ? String(ilan.rows[0].external_product_id) : "";
+
+    if (!urunId) continue;
+
+    await pool.query(`INSERT INTO public.n11_yeni_cihazlar (imei, urun_id, n11_acik, kaynak, updated_by) VALUES ($1, $2, true, 'ILAN', 'otomatik') ON CONFLICT (imei) DO NOTHING`, [imei, urunId]);
+    await pool.query(`INSERT INTO public.n11_yeni_urunler (urun_id, imesiz_adet, updated_by) VALUES ($1, 0, 'otomatik') ON CONFLICT (urun_id) DO NOTHING`, [urunId]);
+    await pool.query(`UPDATE public.n11_yeni_bekleyen SET durum = 'BAGLANDI', urun_id = $2, updated_at = now() WHERE imei = $1`, [imei, urunId]);
+    baglanan += 1;
+  }
+
+  return baglanan;
 }
 
 export type N11Islem = {

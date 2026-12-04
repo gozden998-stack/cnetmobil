@@ -83,6 +83,8 @@ export default function N11Siparisler() {
 
   const [grup, setGrup] = useState<Grup>("yeni");
   const [arama, setArama] = useState("");
+  const [siralama, setSiralama] = useState<"yeni" | "eski" | "urun_az" | "urun_za" | "musteri_az" | "tutar_yuksek" | "tutar_dusuk">("yeni");
+  const [imeiFiltre, setImeiFiltre] = useState<"hepsi" | "atanmamis" | "atanmis" | "wingsm">("hepsi");
   const [secilen, setSecilen] = useState<Set<string>>(new Set());
 
   // IMEI değiştirme: hangi kalem/IMEI için açık, adaylar ve seçim
@@ -206,8 +208,11 @@ export default function N11Siparisler() {
     const durumlar = GRUPLAR.find((item) => item.id === grup)?.durumlar ?? [];
     const q = arama.trim().toLocaleLowerCase("tr-TR");
 
-    return siparisler.filter((siparis) => {
+    const list = siparisler.filter((siparis) => {
       if (!durumlar.includes(siparis.durum)) return false;
+      if (imeiFiltre === "atanmamis" && siparis.eksik === 0) return false;
+      if (imeiFiltre === "atanmis" && siparis.imeiler.length === 0) return false;
+      if (imeiFiltre === "wingsm" && !(["Shipped", "Delivered"].includes(siparis.durum) && siparis.imeiler.some((imei) => ["STOKTA", "TALEPTE"].includes(imei.durum)))) return false;
       if (!q) return true;
 
       return (
@@ -217,7 +222,30 @@ export default function N11Siparisler() {
         siparis.imeiler.some((imei) => imei.imei.includes(q))
       );
     });
-  }, [siparisler, grup, arama]);
+
+    const zaman = (siparis: Siparis) => String(siparis.sonHareket ?? "");
+
+    list.sort((a, b) => {
+      switch (siralama) {
+        case "eski":
+          return zaman(a).localeCompare(zaman(b));
+        case "urun_az":
+          return a.urunAdi.localeCompare(b.urunAdi, "tr", { numeric: true }) || zaman(b).localeCompare(zaman(a));
+        case "urun_za":
+          return b.urunAdi.localeCompare(a.urunAdi, "tr", { numeric: true }) || zaman(b).localeCompare(zaman(a));
+        case "musteri_az":
+          return a.musteri.localeCompare(b.musteri, "tr") || zaman(b).localeCompare(zaman(a));
+        case "tutar_yuksek":
+          return (b.fiyat ?? 0) * b.adet - (a.fiyat ?? 0) * a.adet;
+        case "tutar_dusuk":
+          return (a.fiyat ?? 0) * a.adet - (b.fiyat ?? 0) * b.adet;
+        default:
+          return zaman(b).localeCompare(zaman(a));
+      }
+    });
+
+    return list;
+  }, [siparisler, grup, arama, siralama, imeiFiltre]);
 
   const yeniGrupta = grup === "yeni";
 
@@ -262,6 +290,21 @@ export default function N11Siparisler() {
             placeholder="Sipariş no, müşteri, ürün veya IMEI ara"
             className="ml-2 h-10 min-w-[240px] flex-1 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-slate-400"
           />
+          <select value={imeiFiltre} onChange={(event) => setImeiFiltre(event.target.value as typeof imeiFiltre)} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
+            <option value="hepsi">IMEI: hepsi</option>
+            <option value="atanmamis">IMEI atanamayanlar</option>
+            <option value="atanmis">IMEI atananlar</option>
+            <option value="wingsm">WingSM satışı girilmeyenler</option>
+          </select>
+          <select value={siralama} onChange={(event) => setSiralama(event.target.value as typeof siralama)} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
+            <option value="yeni">Sırala: yeniden eskiye</option>
+            <option value="eski">Sırala: eskiden yeniye</option>
+            <option value="urun_az">Sırala: ürün A → Z</option>
+            <option value="urun_za">Sırala: ürün Z → A</option>
+            <option value="musteri_az">Sırala: müşteri A → Z</option>
+            <option value="tutar_yuksek">Sırala: tutar (yüksekten düşüğe)</option>
+            <option value="tutar_dusuk">Sırala: tutar (düşükten yükseğe)</option>
+          </select>
         </div>
 
         {yeniGrupta && gorunen.length > 0 && (

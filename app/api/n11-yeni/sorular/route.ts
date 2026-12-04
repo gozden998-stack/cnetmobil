@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     const params = request.nextUrl.searchParams;
     const durum = String(params.get("durum") || "OPEN").toUpperCase() === "CLOSED" ? "CLOSED" : "OPEN";
 
-    return json({ success: true, yazmaAcik: n11YazmaAcik(), ...(await soruListele(durum, Number(params.get("sayfa")) || 0)) });
+    return json({ success: true, yazmaAcik: n11YazmaAcik(), ...(await soruListele(getPool(), durum, Number(params.get("sayfa")) || 0)) });
   } catch (error) {
     console.error("N11_YENI_SORULAR_ERROR:", error);
 

@@ -11,7 +11,8 @@ import { islemEkle } from "./anahtar";
 import { n11YazmaAcik } from "./n11api";
 import { soapCagir, xmlBloklar, xmlDeger, xmlKac } from "./n11soap";
 
-export type Soru = { id: string; urunId: string; urunAdi: string; konu: string; soru: string; cevap: string };
+// panelde: soru, panelimizde kayıtlı bir N11 ürününe mi ait (değilse eski/başka bir ürüne ait olabilir)
+export type Soru = { id: string; urunId: string; urunAdi: string; konu: string; soru: string; cevap: string; panelde: boolean };
 
 export type SoruListesi = { sorular: Soru[]; sayfa: number; sayfaSayisi: number; toplam: number };
 
@@ -23,7 +24,7 @@ const tarihGGAAYYYY = (ms: number) => {
   return parcalar; // dd/mm/yyyy
 };
 
-export async function soruListele(durum: "OPEN" | "CLOSED" = "OPEN", sayfa = 0): Promise<SoruListesi> {
+export async function soruListele(pool: Pool, durum: "OPEN" | "CLOSED" = "OPEN", sayfa = 0): Promise<SoruListesi> {
   // Cevaplanmış sorularda tarih aralığı zorunludur: son 30 gün
   const tarihler = durum === "CLOSED" ? `<startDate>${tarihGGAAYYYY(Date.now() - 30 * GUN_MS)}</startDate><endDate>${tarihGGAAYYYY(Date.now())}</endDate>` : "";
 
@@ -40,7 +41,18 @@ export async function soruListele(durum: "OPEN" | "CLOSED" = "OPEN", sayfa = 0):
     konu: xmlDeger(blok, "questionSubject"),
     soru: xmlDeger(blok, "question"),
     cevap: xmlDeger(blok, "answer"),
+    panelde: false,
   }));
+
+  // Sorunun ürünü panelimizdeki N11 ürünlerinden biri mi?
+  const urunIdleri = Array.from(new Set(sorular.map((soru) => soru.urunId).filter(Boolean)));
+
+  if (urunIdleri.length > 0) {
+    const kayitli = await pool.query(`SELECT DISTINCT external_product_id AS id FROM public.online_listings WHERE channel = 'N11' AND external_product_id = ANY($1::text[])`, [urunIdleri]);
+    const set = new Set(kayitli.rows.map((row: any) => String(row.id)));
+
+    for (const soru of sorular) soru.panelde = set.has(soru.urunId);
+  }
 
   const sayfaBilgisi = xmlBloklar(raw, "pagingData")[0] ?? "";
 

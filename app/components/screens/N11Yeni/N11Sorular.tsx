@@ -5,7 +5,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 
-type Soru = { id: string; urunId: string; urunAdi: string; konu: string; soru: string; cevap: string };
+type Soru = { id: string; urunId: string; urunAdi: string; konu: string; soru: string; cevap: string; panelde: boolean };
 
 export default function N11Sorular() {
   const [sorular, setSorular] = useState<Soru[]>([]);
@@ -19,6 +19,8 @@ export default function N11Sorular() {
   const [error, setError] = useState("");
   const [mesaj, setMesaj] = useState("");
   const [cevaplar, setCevaplar] = useState<Record<string, string>>({});
+  const [arama, setArama] = useState("");
+  const [panelFiltre, setPanelFiltre] = useState<"hepsi" | "panelde" | "disarida">("hepsi");
 
   const yukle = useCallback(async () => {
     setLoading(true);
@@ -107,15 +109,31 @@ export default function N11Sorular() {
           ))}
         </div>
 
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <input value={arama} onChange={(event) => setArama(event.target.value)} placeholder="Ürün veya soru ara" className="h-10 min-w-[220px] flex-1 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-slate-400" />
+          <select value={panelFiltre} onChange={(event) => setPanelFiltre(event.target.value as typeof panelFiltre)} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
+            <option value="hepsi">Tüm sorular</option>
+            <option value="panelde">Panelimizdeki ürünler</option>
+            <option value="disarida">Panelde olmayan ürünler</option>
+          </select>
+        </div>
+
         {loading && sorular.length === 0 ? (
           <div className="py-10 text-center text-[14px] font-bold text-slate-400">Sorular okunuyor...</div>
         ) : sorular.length === 0 ? (
           <div className="py-10 text-center text-[14px] font-bold text-slate-400">{durum === "OPEN" ? "Cevap bekleyen soru yok." : "Cevaplanmış soru yok."}</div>
         ) : (
           <div className="space-y-3">
-            {sorular.map((soru) => (
+            {sorular
+              .filter((soru) => (panelFiltre === "panelde" ? soru.panelde : panelFiltre === "disarida" ? !soru.panelde : true))
+              .filter((soru) => !arama.trim() || `${soru.urunAdi} ${soru.soru} ${soru.konu}`.toLocaleLowerCase("tr-TR").includes(arama.trim().toLocaleLowerCase("tr-TR")))
+              .map((soru) => (
               <div key={soru.id} className="rounded-xl border border-slate-200 p-4">
-                <div className="text-[13px] font-black text-slate-900">{soru.urunAdi || `Ürün ${soru.urunId}`}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-[13px] font-black text-slate-900">{soru.urunAdi || `Ürün ${soru.urunId}`}</div>
+                  <span className="font-mono text-[11px] font-semibold text-slate-400">{soru.urunId}</span>
+                  {!soru.panelde && <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[12px] font-bold text-amber-700">Panelde bu ürün yok</span>}
+                </div>
                 {soru.konu && <div className="text-[12px] font-semibold text-slate-500">Konu: {soru.konu}</div>}
                 <div className="mt-2 rounded-lg bg-slate-50 p-3 text-[14px] font-semibold text-slate-800">{soru.soru || "-"}</div>
 

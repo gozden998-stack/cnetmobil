@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import N11Fiyatlar from "./N11Fiyatlar";
+import N11IlanAc from "./N11IlanAc";
 import N11Iadeler from "./N11Iadeler";
 import N11Raporlar from "./N11Raporlar";
 import N11Siparisler from "./N11Siparisler";
@@ -158,7 +159,10 @@ function UrunlerEkrani() {
 
   const [tab, setTab] = useState<"acik" | "kapali">("acik");
   const [arama, setArama] = useState("");
-  const [filtre, setFiltre] = useState<"hepsi" | "kontrol">("hepsi");
+  const [filtre, setFiltre] = useState<"hepsi" | "kontrol" | "uyumlu" | "fazla" | "eksik" | "devralinmamis">("hepsi");
+  const [siralama, setSiralama] = useState<"adet_cok" | "adet_az" | "ad_az" | "ad_za" | "fiyat_yuksek" | "fiyat_dusuk" | "fark" | "guncel">("adet_cok");
+  const [filtrePaneli, setFiltrePaneli] = useState(false);
+  const [alan, setAlan] = useState({ marka: "", hafiza: "", grade: "", garanti: "", renk: "", fiyatMin: "", fiyatMax: "" });
   const [sayfa, setSayfa] = useState(1);
 
   const [secili, setSecili] = useState<string | null>(null);
@@ -350,12 +354,35 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
     }
   };
 
+  // Filtre seçenekleri: listedeki benzersiz değerler (A→Z)
+  const secenekler = useMemo(() => {
+    const topla = (alanAdi: "marka" | "hafiza" | "grade" | "garanti" | "renk") =>
+      Array.from(new Set(urunler.map((urun) => urun[alanAdi]).filter(Boolean))).sort((a, b) => a.localeCompare(b, "tr", { numeric: true }));
+
+    return { marka: topla("marka"), hafiza: topla("hafiza"), grade: topla("grade"), garanti: topla("garanti"), renk: topla("renk") };
+  }, [urunler]);
+
+  const aktifFiltreSayisi = Object.values(alan).filter(Boolean).length;
+
   const gorunen = useMemo(() => {
     const q = arama.trim().toLocaleLowerCase("tr-TR");
+    const enAz = alan.fiyatMin ? Number(alan.fiyatMin.replace(",", ".")) : null;
+    const enCok = alan.fiyatMax ? Number(alan.fiyatMax.replace(",", ".")) : null;
 
     const list = urunler.filter((urun) => {
       if (tab === "acik" ? !urun.acik : urun.acik) return false;
       if (filtre === "kontrol" && farkOf(urun) === 0) return false;
+      if (filtre === "uyumlu" && (!urun.acik || farkOf(urun) !== 0)) return false;
+      if (filtre === "fazla" && farkOf(urun) <= 0) return false;
+      if (filtre === "eksik" && farkOf(urun) >= 0) return false;
+      if (filtre === "devralinmamis" && urun.devralindi) return false;
+      if (alan.marka && urun.marka !== alan.marka) return false;
+      if (alan.hafiza && urun.hafiza !== alan.hafiza) return false;
+      if (alan.grade && urun.grade !== alan.grade) return false;
+      if (alan.garanti && urun.garanti !== alan.garanti) return false;
+      if (alan.renk && urun.renk !== alan.renk) return false;
+      if (enAz !== null && Number.isFinite(enAz) && (urun.fiyat ?? 0) < enAz) return false;
+      if (enCok !== null && Number.isFinite(enCok) && (urun.fiyat ?? 0) > enCok) return false;
       if (!q) return true;
 
       return (
@@ -366,15 +393,35 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
       );
     });
 
-    // Kontrol gerekenlerde en büyük fark üstte; diğerlerinde adedi çok olan üstte
-    list.sort((a, b) => (filtre === "kontrol" ? Math.abs(farkOf(b)) - Math.abs(farkOf(a)) : 0) || b.n11Adet - a.n11Adet || a.baslik.localeCompare(b.baslik, "tr"));
+    const ada = (a: Urun, b: Urun) => a.baslik.localeCompare(b.baslik, "tr", { numeric: true });
+
+    list.sort((a, b) => {
+      switch (siralama) {
+        case "adet_az":
+          return a.n11Adet - b.n11Adet || ada(a, b);
+        case "ad_az":
+          return ada(a, b);
+        case "ad_za":
+          return ada(b, a);
+        case "fiyat_yuksek":
+          return (b.fiyat ?? 0) - (a.fiyat ?? 0) || ada(a, b);
+        case "fiyat_dusuk":
+          return (a.fiyat ?? 0) - (b.fiyat ?? 0) || ada(a, b);
+        case "fark":
+          return Math.abs(farkOf(b)) - Math.abs(farkOf(a)) || b.n11Adet - a.n11Adet || ada(a, b);
+        case "guncel":
+          return String(b.sonSenkron ?? "").localeCompare(String(a.sonSenkron ?? "")) || ada(a, b);
+        default:
+          return b.n11Adet - a.n11Adet || ada(a, b);
+      }
+    });
 
     return list;
-  }, [urunler, tab, arama, filtre]);
+  }, [urunler, tab, arama, filtre, siralama, alan]);
 
   useEffect(() => {
     setSayfa(1);
-  }, [tab, arama, filtre]);
+  }, [tab, arama, filtre, siralama, alan]);
 
   const sayfaSayisi = Math.max(1, Math.ceil(gorunen.length / SAYFA_BOYUT));
   const sayfaListe = gorunen.slice((sayfa - 1) * SAYFA_BOYUT, sayfa * SAYFA_BOYUT);
@@ -715,10 +762,66 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
             className="ml-2 h-10 min-w-[220px] flex-1 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-slate-400"
           />
           <select value={filtre} onChange={(event) => setFiltre(event.target.value as typeof filtre)} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
-            <option value="hepsi">Hepsi</option>
+            <option value="hepsi">Durum: hepsi</option>
             <option value="kontrol">Kontrol gerekenler{ozet ? ` (${sayi(ozet.farkliUrun)})` : ""}</option>
+            <option value="uyumlu">Uyumlu</option>
+            <option value="fazla">N11&apos;de fazla</option>
+            <option value="eksik">IMEI N11&apos;de eksik</option>
+            <option value="devralinmamis">Devralınmamış</option>
           </select>
+          <select value={siralama} onChange={(event) => setSiralama(event.target.value as typeof siralama)} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
+            <option value="adet_cok">Sırala: adet (çoktan aza)</option>
+            <option value="adet_az">Sırala: adet (azdan çoğa)</option>
+            <option value="ad_az">Sırala: ürün adı A → Z</option>
+            <option value="ad_za">Sırala: ürün adı Z → A</option>
+            <option value="fiyat_yuksek">Sırala: fiyat (yüksekten düşüğe)</option>
+            <option value="fiyat_dusuk">Sırala: fiyat (düşükten yükseğe)</option>
+            <option value="fark">Sırala: fark (büyükten küçüğe)</option>
+            <option value="guncel">Sırala: son yenileme</option>
+          </select>
+          <button type="button" onClick={() => setFiltrePaneli((acik) => !acik)} className={`h-10 rounded-lg border px-4 text-[13px] font-bold ${filtrePaneli || aktifFiltreSayisi > 0 ? "border-violet-300 bg-violet-50 text-violet-700" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}>
+            Filtrele{aktifFiltreSayisi > 0 ? ` (${aktifFiltreSayisi})` : ""}
+          </button>
         </div>
+
+        {filtrePaneli && (
+          <div className="mb-3 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 lg:grid-cols-4">
+            {(
+              [
+                ["marka", "Marka", secenekler.marka],
+                ["hafiza", "Hafıza", secenekler.hafiza],
+                ["grade", "Grade", secenekler.grade],
+                ["garanti", "Garanti", secenekler.garanti],
+                ["renk", "Renk", secenekler.renk],
+              ] as const
+            ).map(([anahtar, etiket, liste]) => (
+              <label key={anahtar} className="text-[12px] font-bold text-slate-600">
+                {etiket}
+                <select value={alan[anahtar]} onChange={(event) => setAlan((onceki) => ({ ...onceki, [anahtar]: event.target.value }))} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[13px] font-semibold">
+                  <option value="">Hepsi</option>
+                  {liste.map((deger) => (
+                    <option key={deger} value={deger}>
+                      {deger}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <label className="text-[12px] font-bold text-slate-600">
+              Fiyat (₺) en az
+              <input value={alan.fiyatMin} onChange={(event) => setAlan((onceki) => ({ ...onceki, fiyatMin: event.target.value.replace(/[^\d,.]/g, "") }))} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[13px] font-semibold" />
+            </label>
+            <label className="text-[12px] font-bold text-slate-600">
+              Fiyat (₺) en çok
+              <input value={alan.fiyatMax} onChange={(event) => setAlan((onceki) => ({ ...onceki, fiyatMax: event.target.value.replace(/[^\d,.]/g, "") }))} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[13px] font-semibold" />
+            </label>
+            <div className="flex items-end">
+              <button type="button" onClick={() => setAlan({ marka: "", hafiza: "", grade: "", garanti: "", renk: "", fiyatMin: "", fiyatMax: "" })} disabled={aktifFiltreSayisi === 0} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-bold text-slate-600 disabled:opacity-40">
+                Filtreleri temizle
+              </button>
+            </div>
+          </div>
+        )}
 
         {loading && urunler.length === 0 ? (
           <div className="py-10 text-center text-[14px] font-bold text-slate-400">N11 ürünleri okunuyor...</div>
@@ -782,7 +885,7 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
 
 // Üst sekmeler: Ürünler | Siparişler
 export default function N11Yeni() {
-  const [bolum, setBolum] = useState<"urunler" | "siparisler" | "iadeler" | "sorular" | "fiyatlar" | "raporlar">("urunler");
+  const [bolum, setBolum] = useState<"urunler" | "siparisler" | "iadeler" | "sorular" | "fiyatlar" | "raporlar" | "ilan">("urunler");
 
   return (
     <div className="space-y-4">
@@ -793,6 +896,7 @@ export default function N11Yeni() {
             ["siparisler", "Siparişler"],
             ["iadeler", "İadeler"],
             ["sorular", "Sorular"],
+            ["ilan", "İlan aç"],
             ["fiyatlar", "Fiyatlar"],
             ["raporlar", "Raporlar"],
           ] as const
@@ -808,7 +912,7 @@ export default function N11Yeni() {
         ))}
       </div>
 
-      {bolum === "urunler" ? <UrunlerEkrani /> : bolum === "siparisler" ? <N11Siparisler /> : bolum === "iadeler" ? <N11Iadeler /> : bolum === "sorular" ? <N11Sorular /> : bolum === "fiyatlar" ? <N11Fiyatlar /> : <N11Raporlar />}
+      {bolum === "urunler" ? <UrunlerEkrani /> : bolum === "siparisler" ? <N11Siparisler /> : bolum === "iadeler" ? <N11Iadeler /> : bolum === "sorular" ? <N11Sorular /> : bolum === "ilan" ? <N11IlanAc /> : bolum === "fiyatlar" ? <N11Fiyatlar /> : <N11Raporlar />}
     </div>
   );
 }

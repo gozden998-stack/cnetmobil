@@ -245,3 +245,99 @@ export async function n11FiyatGonder(satirlar: N11FiyatSatiri[]): Promise<N11Gor
     clearTimeout(timeout);
   }
 }
+
+// ------------------------------------------------------------------
+// İLAN AÇMA (N11 REST)
+// ------------------------------------------------------------------
+
+const URL_URUN_OLUSTUR = "https://api.n11.com/ms/product/tasks/product-create";
+const URL_GOREV_SORGU = "https://api.n11.com/ms/product/task-details/page-query";
+
+// YAZMA (varsayılan KAPALI): ürün oluşturma görevi açar (hızlı yükleme: catalogId ile; görsel ve özellikleri katalog doldurur).
+export async function n11UrunOlustur(sku: Record<string, unknown>): Promise<N11GorevSonucu> {
+  if (!n11YazmaAcik()) throw new Error("N11'e yazma kapalı (açmak için N11_YENI_YAZMA=on gerekir).");
+
+  const { appKey, appSecret } = kimlik();
+  const requestPayload = { payload: { integrator: ENTEGRATOR, skus: [sku] } };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+
+  try {
+    const response = await fetch(URL_URUN_OLUSTUR, {
+      method: "POST",
+      cache: "no-store",
+      headers: { appkey: appKey, appsecret: appSecret, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(requestPayload),
+      signal: controller.signal,
+    });
+    const raw = await response.text();
+    let responsePayload: any = null;
+
+    try {
+      responsePayload = raw ? JSON.parse(raw) : null;
+    } catch {
+      responsePayload = null;
+    }
+
+    if (!response.ok) throw new Error(`N11 API: ${String(responsePayload?.message || responsePayload?.error || raw.slice(0, 300) || response.status)}`);
+    if (!responsePayload || typeof responsePayload !== "object") throw new Error("N11 ürün oluşturma servisi geçersiz cevap döndürdü.");
+
+    return {
+      taskId: responsePayload.id === null || responsePayload.id === undefined ? null : String(responsePayload.id),
+      taskStatus: String(responsePayload.status || "").trim().toUpperCase(),
+      taskType: String(responsePayload.type || "PRODUCT_CREATE").trim(),
+      reasons: Array.isArray(responsePayload.reasons) ? responsePayload.reasons.map(String) : [],
+      requestPayload,
+      responsePayload,
+    };
+  } catch (error) {
+    if (error instanceof Error && (error.name === "AbortError" || error.message.toLowerCase().includes("aborted"))) throw new Error("N11 API 20 saniye içinde yanıt vermedi.");
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export type N11GorevDetayi = { taskId: string; durum: string; satirlar: { stokKodu: string; durum: string; nedenler: string[] }[] };
+
+// SADECE OKUMA: bir görevin sonucunu sorgular (itemCode = stok kodu)
+export async function n11GorevSorgula(taskId: string): Promise<N11GorevDetayi> {
+  const { appKey, appSecret } = kimlik();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+
+  try {
+    const response = await fetch(URL_GOREV_SORGU, {
+      method: "POST",
+      cache: "no-store",
+      headers: { appkey: appKey, appsecret: appSecret, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ taskId: Number(taskId), pageable: { page: 0, size: 100 } }),
+      signal: controller.signal,
+    });
+    const raw = await response.text();
+    let payload: any = null;
+
+    try {
+      payload = raw ? JSON.parse(raw) : null;
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) throw new Error(`N11 görev sorgusu: ${String(payload?.message || raw.slice(0, 200) || response.status)}`);
+
+    const icerik: any[] = Array.isArray(payload?.skus?.content) ? payload.skus.content : [];
+
+    return {
+      taskId: String(payload?.taskId ?? taskId),
+      durum: String(payload?.status || (icerik.length > 0 ? "PROCESSED" : "IN_QUEUE")).toUpperCase(),
+      satirlar: icerik.map((item) => ({
+        stokKodu: String(item?.itemCode ?? ""),
+        durum: String(item?.status ?? "").toUpperCase(),
+        nedenler: Array.isArray(item?.reasons) ? item.reasons.map(String) : [],
+      })),
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}

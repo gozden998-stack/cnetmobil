@@ -9,7 +9,7 @@
 
 import type { Pool } from "pg";
 
-import { devralindi, getAnahtarDurumu } from "./anahtar";
+import { bekleyenleriBagla, devralindi, getAnahtarDurumu } from "./anahtar";
 
 export type N11UrunSatir = {
   urunId: string;
@@ -172,6 +172,9 @@ export async function getN11UrunListe(pool: Pool): Promise<N11UrunListe> {
       imesizAdet: 0,
     };
   });
+
+  // Panelden açılıp N11'de oluşmuş yeni ilanları ürüne bağla (hata verirse liste yine açılır)
+  await bekleyenleriBagla(pool).catch((error) => console.error("N11_YENI_BEKLEYEN_BAGLA_ERROR:", error));
 
   // Anahtar tabloları (devralınan ürünler): hedef adet = açık + stokta IMEI + IMEI'siz adet
   const anahtar = await getAnahtarDurumu(pool);
