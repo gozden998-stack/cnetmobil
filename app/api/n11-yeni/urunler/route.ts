@@ -3,13 +3,15 @@
 // CNETMOBIL - "N11 (Yeni)" 1. PARÇA: N11 ürünleri + IMEI detayı (SALT OKUNUR, SADECE YÖNETİCİ)
 //
 // GET                 -> tüm N11 ürünleri (liste + özet)
-// GET ?urun=<N11 no>  -> tek ürün: bağlı IMEI'ler ve stok durumları
-// N11'e ve veritabanına hiçbir şey yazılmaz.
+// GET ?urun=<N11 no>  -> tek ürün: bağlı IMEI'ler, stok durumları, adet planı ve son N11 gönderimleri
+// N11'e hiçbir şey yazılmaz (ilk okumada panelin kendi n11_yeni_* tabloları yoksa oluşturulur).
 
 import { NextRequest } from "next/server";
 
 import { getPool, json, requireAdminSession } from "@/app/api/wingsm/score-rules/_shared";
+import { sonIslemler } from "@/app/lib/n11-yeni/anahtar";
 import { getN11UrunDetay, getN11UrunListe } from "@/app/lib/n11-yeni/urunler";
+import { planla } from "@/app/lib/n11-yeni/yaz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +30,9 @@ export async function GET(request: NextRequest) {
       const detay = await getN11UrunDetay(pool, urunId);
 
       if (!detay) return json({ success: false, error: "Bu N11 ürünü bulunamadı." }, 200);
+
+      detay.islemler = await sonIslemler(pool, urunId);
+      detay.plan = planla(detay.urun);
 
       return json({ success: true, detay });
     }

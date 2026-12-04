@@ -1,10 +1,16 @@
 "use client";
 
-// CNETMOBIL - "N11 (Yeni)" 1. PARÇA (yönetici, SALT OKUNUR)
+// CNETMOBIL - "N11 (Yeni)" 1. PARÇA (yönetici, SALT OKUNUR) - sade görünüm
 // N11 ürünleri + her ürünün bağlı IMEI'leri. N11'e ve veritabanına hiçbir şey yazılmaz;
 // IMEI anahtarları ve yazma özellikleri sonraki parçalarda açılacak.
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+
+import N11Fiyatlar from "./N11Fiyatlar";
+import N11Iadeler from "./N11Iadeler";
+import N11Raporlar from "./N11Raporlar";
+import N11Siparisler from "./N11Siparisler";
+import N11Sorular from "./N11Sorular";
 
 type Urun = {
   urunId: string;
@@ -28,9 +34,13 @@ type Urun = {
   stokta: number;
   talepte: number;
   imeiler: string[];
+  devralindi: boolean;
+  hedef: number;
+  aktifStokta: number;
+  imesizAdet: number;
 };
 
-type Ozet = { urun: number; acik: number; kapali: number; n11Adet: number; stokta: number; farkliUrun: number };
+type Ozet = { urun: number; acik: number; kapali: number; n11Adet: number; stokta: number; farkliUrun: number; devralUrun: number; hedef: number };
 
 type Cihaz = {
   imei: string;
@@ -45,10 +55,24 @@ type Cihaz = {
   pil: string;
   garanti: string;
   n11Sayilir: boolean;
+  kayitli: boolean;
+  acik: boolean;
   kaynaklar: ("GUNCEL_KOD" | "ESKI_KOD" | "HAVUZ_LISTESI")[];
 };
 
-type Detay = { urun: Urun; cihazlar: Cihaz[]; kayitlar: { stokKodu: string; adet: number; sonSenkron: string | null }[] };
+type EklenebilirCihaz = { imei: string; marka: string; model: string; hafiza: string; renk: string; grade: string; garanti: string; pil: string; depo: string; oneri: boolean };
+
+type Plan = { urunId: string; baslik: string; stokKodu: string; n11Adet: number; hedef: number; fark: number; yazilabilir: boolean; sebep: string | null; yazmaAcik: boolean };
+
+type Islem = { id: string; urunId: string; stokKodu: string; onceki: number | null; hedef: number | null; durum: string; taskId: string | null; mesaj: string | null; tarih: string; kullanici: string | null };
+
+type Detay = {
+  urun: Urun;
+  cihazlar: Cihaz[];
+  kayitlar: { stokKodu: string; adet: number; sonSenkron: string | null }[];
+  islemler?: Islem[];
+  plan?: Plan | null;
+};
 
 const SAYFA_BOYUT = 50;
 
@@ -58,19 +82,38 @@ const tarihSaat = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "short", timeStyle: "short" }) : "-";
 
 const DURUM_STIL: Record<string, string> = {
-  STOKTA: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  TALEPTE: "border-blue-200 bg-blue-50 text-blue-700",
-  TRANSFER: "border-violet-200 bg-violet-50 text-violet-700",
-  SATILDI: "border-slate-300 bg-slate-100 text-slate-600",
-  KAYIP: "border-rose-200 bg-rose-50 text-rose-700",
-  KAYITSIZ: "border-amber-200 bg-amber-50 text-amber-700",
-  DIGER: "border-amber-200 bg-amber-50 text-amber-700",
+  STOKTA: "bg-emerald-50 text-emerald-700",
+  TALEPTE: "bg-blue-50 text-blue-700",
+  TRANSFER: "bg-violet-50 text-violet-700",
+  SATILDI: "bg-slate-100 text-slate-600",
+  KAYIP: "bg-rose-50 text-rose-700",
+  KAYITSIZ: "bg-amber-50 text-amber-700",
+  DIGER: "bg-amber-50 text-amber-700",
 };
 
-const KAYNAK_ETIKET: Record<string, string> = { GUNCEL_KOD: "Güncel stok kodu", ESKI_KOD: "Eski stok kodu", HAVUZ_LISTESI: "Havuz listesi" };
+const KAYNAK_ETIKET: Record<string, string> = { GUNCEL_KOD: "güncel stok kodu", ESKI_KOD: "eski stok kodu", HAVUZ_LISTESI: "havuz listesi" };
 
-function Chip({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold ${className || "border-slate-200 bg-slate-50 text-slate-600"}`}>{children}</span>;
+function Etiket({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-bold ${className || "bg-slate-100 text-slate-600"}`}>{children}</span>;
+}
+
+// Görünen listeyi Excel'de açılacak CSV olarak indirir (UTF-8 BOM, ; ayraçlı)
+function csvIndir(liste: Urun[]) {
+  const esc = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const satirlar = [
+    ["Urun", "N11 urun no", "Stok kodu", "Renk", "Grade", "Garanti", "Fiyat", "N11 adet", "Olmasi gereken", "Fark", "Durum"].map(esc).join(";"),
+    ...liste.map((urun) =>
+      [urun.baslik, urun.urunId, urun.stokKodu, urun.renk, urun.grade, urun.garanti, urun.fiyat ?? "", urun.n11Adet, urun.hedef, urun.n11Adet - urun.hedef, urun.acik ? "Satista" : "Kapali"].map(esc).join(";")
+    ),
+  ];
+  const blob = new Blob(["﻿" + satirlar.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+
+  a.href = url;
+  a.download = `n11_urunler_${new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" })}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function kopyala(value: string) {
@@ -81,34 +124,33 @@ function kopyala(value: string) {
   }
 }
 
-function Kart({ etiket, deger, alt, renk }: { etiket: string; deger: string; alt?: string; renk?: string }) {
+const beklenen = (urun: Urun) => urun.hedef;
+const farkOf = (urun: Urun) => urun.n11Adet - beklenen(urun);
+
+// Tek durum etiketi: yeşil uyumlu, kırmızı N11'de fazla, sarı bizde fazla
+function DurumEtiketi({ urun }: { urun: Urun }) {
+  if (!urun.acik) return <Etiket className="bg-slate-100 text-slate-500">Satışta değil</Etiket>;
+
+  const fark = farkOf(urun);
+
+  if (fark === 0) return <Etiket className="bg-emerald-50 text-emerald-700">✓ Uyumlu</Etiket>;
+  if (fark > 0) return <Etiket className="bg-rose-50 text-rose-700">N11&apos;de {fark} fazla</Etiket>;
+
+  return <Etiket className="bg-amber-50 text-amber-700">{-fark} IMEI N11&apos;de yok</Etiket>;
+}
+
+function Sayi({ etiket, deger, renk }: { etiket: string; deger: string; renk?: string }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="text-[11px] font-black uppercase tracking-widest text-slate-400">{etiket}</div>
-      <div className="mt-1 text-[28px] font-black leading-none" style={{ color: renk ?? "#0f172a" }}>
+    <div className="rounded-xl px-4 py-3" style={{ backgroundColor: renk ? `${renk}14` : "#f1f5f9" }}>
+      <div className="text-[12px] font-semibold text-slate-500">{etiket}</div>
+      <div className="text-[26px] font-black leading-tight" style={{ color: renk ?? "#0f172a" }}>
         {deger}
       </div>
-      {alt && <div className="mt-1.5 text-[12px] font-bold text-slate-500">{alt}</div>}
     </div>
   );
 }
 
-// Fark etiketi: N11 adedi ile stoktaki bağlı IMEI sayısı
-function FarkEtiketi({ urun }: { urun: Urun }) {
-  const beklenen = urun.stokta + urun.talepte;
-  const fark = urun.n11Adet - beklenen;
-
-  if (!urun.acik) return null;
-  if (fark === 0) return <Chip className="border-emerald-200 bg-emerald-50 text-emerald-700">Uyumlu</Chip>;
-
-  return (
-    <Chip className={fark > 0 ? "border-rose-200 bg-rose-50 text-rose-700" : "border-amber-200 bg-amber-50 text-amber-700"}>
-      {fark > 0 ? `N11'de ${fark} fazla` : `${-fark} IMEI N11'de yok`}
-    </Chip>
-  );
-}
-
-export default function N11Yeni() {
+function UrunlerEkrani() {
   const [urunler, setUrunler] = useState<Urun[]>([]);
   const [ozet, setOzet] = useState<Ozet | null>(null);
   const [loading, setLoading] = useState(false);
@@ -116,8 +158,7 @@ export default function N11Yeni() {
 
   const [tab, setTab] = useState<"acik" | "kapali">("acik");
   const [arama, setArama] = useState("");
-  const [sadeceFarkli, setSadeceFarkli] = useState(false);
-  const [siralama, setSiralama] = useState<"adet" | "fark" | "guncel" | "ad">("adet");
+  const [filtre, setFiltre] = useState<"hepsi" | "kontrol">("hepsi");
   const [sayfa, setSayfa] = useState(1);
 
   const [secili, setSecili] = useState<string | null>(null);
@@ -125,6 +166,33 @@ export default function N11Yeni() {
   const [detayYukleniyor, setDetayYukleniyor] = useState(false);
   const [detayHata, setDetayHata] = useState("");
   const [imeiArama, setImeiArama] = useState("");
+  const [islemde, setIslemde] = useState(false);
+  const [mesaj, setMesaj] = useState("");
+
+  const anahtarPost = useCallback(async (govde: Record<string, unknown>) => {
+    setIslemde(true);
+    setMesaj("");
+
+    try {
+      const response = await fetch("/api/n11-yeni/anahtar", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(govde),
+      });
+      const payload = await response.json().catch(() => null);
+
+      if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
+
+      return payload as Record<string, any>;
+    } catch (e: any) {
+      setMesaj(e?.message || "İşlem yapılamadı.");
+
+      return null;
+    } finally {
+      setIslemde(false);
+    }
+  }, []);
 
   const yukle = useCallback(async () => {
     setLoading(true);
@@ -149,12 +217,15 @@ export default function N11Yeni() {
     void yukle();
   }, [yukle]);
 
-  const detayAc = useCallback(async (urunId: string) => {
+  const detayAc = useCallback(async (urunId: string, sessiz = false) => {
     setSecili(urunId);
-    setDetay(null);
+    if (!sessiz) {
+      setDetay(null);
+      setImeiArama("");
+      setMesaj("");
+    }
     setDetayHata("");
-    setImeiArama("");
-    setDetayYukleniyor(true);
+    setDetayYukleniyor(!sessiz);
 
     try {
       const response = await fetch(`/api/n11-yeni/urunler?urun=${encodeURIComponent(urunId)}`, { cache: "no-store", credentials: "same-origin" });
@@ -170,14 +241,121 @@ export default function N11Yeni() {
     }
   }, []);
 
-  const fark = (urun: Urun) => urun.n11Adet - (urun.stokta + urun.talepte);
+  const devralYap = async () => {
+    if (!window.confirm("Satıştaki ürünlerin şu an stokta olan bağlı IMEI'leri anahtar olarak kaydedilecek. N11'e hiçbir şey yazılmaz ve N11'deki adetler değişmez. Devam edilsin mi?")) return;
+
+    const sonuc = await anahtarPost({ action: "devral" });
+
+    if (sonuc) {
+      setMesaj(`${sonuc.urun} ürün, ${sonuc.cihaz} IMEI devralındı. IMEI'siz adet toplamı: ${sonuc.imesizToplam}.`);
+      await yukle();
+    }
+  };
+
+  const anahtarDegistir = async (urunId: string, imei: string, acik: boolean) => {
+    const sonuc = await anahtarPost({ action: "cihaz", urunId, imei, acik });
+
+    if (sonuc) {
+      await Promise.all([yukle(), detayAc(urunId, true)]);
+    }
+  };
+
+  const imesizDegistir = async (urunId: string, adet: number) => {
+    if (adet < 0 || adet > 1000) return;
+
+    const sonuc = await anahtarPost({ action: "imesiz", urunId, adet });
+
+    if (sonuc) {
+      await Promise.all([yukle(), detayAc(urunId, true)]);
+    }
+  };
+
+  // Mevcut ürüne cihaz ekleme (yalnız panel kaydı; N11'e yazmaz)
+  const [ekleAcik, setEkleAcik] = useState(false);
+  const [adaylar, setAdaylar] = useState<EklenebilirCihaz[]>([]);
+  const [adayYukleniyor, setAdayYukleniyor] = useState(false);
+  const [eklenecek, setEklenecek] = useState<Set<string>>(new Set());
+  const [serbestImei, setSerbestImei] = useState("");
+
+  const ekleAc = async (urunId: string) => {
+    setEkleAcik(true);
+    setEklenecek(new Set());
+    setSerbestImei("");
+    setAdayYukleniyor(true);
+
+    try {
+      const response = await fetch(`/api/n11-yeni/ekle?urun=${encodeURIComponent(urunId)}`, { cache: "no-store", credentials: "same-origin" });
+      const payload = await response.json().catch(() => null);
+
+      if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
+
+      setAdaylar(Array.isArray(payload.cihazlar) ? payload.cihazlar : []);
+    } catch (e: any) {
+      setAdaylar([]);
+      setMesaj(e?.message || "Eklenebilir cihazlar okunamadı.");
+    } finally {
+      setAdayYukleniyor(false);
+    }
+  };
+
+  const cihazEkle = async (urunId: string) => {
+    const imeiler = Array.from(new Set([...Array.from(eklenecek), ...serbestImei.split(/[\s,;]+/).filter(Boolean)]));
+
+    if (imeiler.length === 0) return;
+
+    const sonuc = await anahtarPost({ action: "ekle", urunId, imeiler });
+
+    if (sonuc) {
+      setMesaj(
+        `${sonuc.eklenen.length} cihaz eklendi. Olması gereken adet ${sonuc.hedef} oldu; N11'deki adedi güncellemek için aşağıdaki "N11 adedini yap" düğmesini kullan (N11'e yazma açıksa).${
+          sonuc.atlanan.length ? ` Eklenemeyen: ${sonuc.atlanan.map((item: { imei: string; sebep: string }) => `${item.imei} (${item.sebep})`).join(", ")}` : ""
+        }`
+      );
+      setEkleAcik(false);
+      await Promise.all([yukle(), detayAc(urunId, true)]);
+    }
+  };
+
+  const adetYaz = async (plan: Plan) => {
+    const onay = window.confirm(
+      `${plan.baslik}
+
+N11'deki adet ${plan.n11Adet} → ${plan.hedef} olarak değiştirilecek (stok kodu ${plan.stokKodu}).
+Bu işlem N11'e gönderilir. Onaylıyor musun?`
+    );
+
+    if (!onay) return;
+
+    setIslemde(true);
+    setMesaj("");
+
+    try {
+      const response = await fetch("/api/n11-yeni/adet", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urunId: plan.urunId, beklenenN11Adet: plan.n11Adet, beklenenHedef: plan.hedef }),
+      });
+      const payload = await response.json().catch(() => null);
+
+      if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
+
+      setMesaj(`N11'e gönderildi (görev ${payload.taskId}). N11 işleyince adet bir sonraki yenilemede (en geç ~15 dk) burada güncellenir.`);
+      await detayAc(plan.urunId, true);
+    } catch (e: any) {
+      setMesaj(e?.message || "Adet gönderilemedi.");
+      await detayAc(plan.urunId, true);
+    } finally {
+      setIslemde(false);
+    }
+  };
 
   const gorunen = useMemo(() => {
     const q = arama.trim().toLocaleLowerCase("tr-TR");
 
     const list = urunler.filter((urun) => {
       if (tab === "acik" ? !urun.acik : urun.acik) return false;
-      if (sadeceFarkli && fark(urun) === 0) return false;
+      if (filtre === "kontrol" && farkOf(urun) === 0) return false;
       if (!q) return true;
 
       return (
@@ -188,20 +366,15 @@ export default function N11Yeni() {
       );
     });
 
-    list.sort((a, b) => {
-      if (siralama === "fark") return Math.abs(fark(b)) - Math.abs(fark(a)) || b.n11Adet - a.n11Adet;
-      if (siralama === "guncel") return String(b.sonSenkron ?? "").localeCompare(String(a.sonSenkron ?? ""));
-      if (siralama === "ad") return a.baslik.localeCompare(b.baslik, "tr");
-
-      return b.n11Adet - a.n11Adet || a.baslik.localeCompare(b.baslik, "tr");
-    });
+    // Kontrol gerekenlerde en büyük fark üstte; diğerlerinde adedi çok olan üstte
+    list.sort((a, b) => (filtre === "kontrol" ? Math.abs(farkOf(b)) - Math.abs(farkOf(a)) : 0) || b.n11Adet - a.n11Adet || a.baslik.localeCompare(b.baslik, "tr"));
 
     return list;
-  }, [urunler, tab, arama, sadeceFarkli, siralama]);
+  }, [urunler, tab, arama, filtre]);
 
   useEffect(() => {
     setSayfa(1);
-  }, [tab, arama, sadeceFarkli, siralama]);
+  }, [tab, arama, filtre]);
 
   const sayfaSayisi = Math.max(1, Math.ceil(gorunen.length / SAYFA_BOYUT));
   const sayfaListe = gorunen.slice((sayfa - 1) * SAYFA_BOYUT, sayfa * SAYFA_BOYUT);
@@ -211,141 +384,275 @@ export default function N11Yeni() {
     const urun = detay?.urun ?? urunler.find((item) => item.urunId === secili) ?? null;
     const q = imeiArama.trim();
     const cihazlar = (detay?.cihazlar ?? []).filter((cihaz) => !q || cihaz.imei.includes(q));
-    const sayilan = (detay?.cihazlar ?? []).filter((cihaz) => cihaz.n11Sayilir).length;
+    const hedef = urun?.hedef ?? 0;
+    const fark = urun ? urun.n11Adet - hedef : 0;
 
     return (
       <div className="space-y-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <button
+            type="button"
+            onClick={() => {
+              setSecili(null);
+              setDetay(null);
+            }}
+            className="mb-3 text-[13px] font-bold text-slate-500 hover:text-slate-800"
+          >
+            ‹ Ürünlere dön
+          </button>
+
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setSecili(null);
-                  setDetay(null);
-                }}
-                className="mt-0.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-black text-slate-700 hover:bg-slate-50"
-              >
-                ← Geri
-              </button>
-              <div>
-                <div className="text-[11px] font-black uppercase tracking-widest text-slate-400">Cihaz Detay</div>
-                <div className="text-[18px] font-black text-slate-900">{urun?.baslik || "N11 ürünü"}</div>
-                {urun && (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {urun.grade && <Chip>{urun.grade}</Chip>}
-                    {urun.renk && <Chip>{urun.renk}</Chip>}
-                    {urun.hafiza && <Chip>{urun.hafiza}</Chip>}
-                    {urun.garanti && <Chip>{urun.garanti}</Chip>}
-                  </div>
-                )}
-              </div>
+            <div>
+              <div className="text-[20px] font-black text-slate-900">{urun?.baslik || "N11 ürünü"}</div>
+              {urun && <div className="mt-1 text-[13px] font-semibold text-slate-500">{[urun.renk, urun.grade, urun.garanti, tl(urun.fiyat)].filter(Boolean).join(" · ")}</div>}
             </div>
-            {urun && (
-              <div className="flex flex-wrap gap-2 text-[12px] font-bold text-slate-600">
-                <button type="button" onClick={() => kopyala(urun.urunId)} title="Kopyala" className="rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50">
-                  N11 ürün no: <span className="font-mono">{urun.urunId}</span>
-                </button>
-                <button type="button" onClick={() => kopyala(urun.stokKodu)} title="Kopyala" className="rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50">
-                  Stok kodu: <span className="font-mono">{urun.stokKodu || "-"}</span>
-                </button>
+            {urun && detay && (
+              <div>
+                {urun.acik ? (
+                  fark === 0 ? (
+                    <Etiket className="bg-emerald-50 text-emerald-700">✓ Uyumlu</Etiket>
+                  ) : fark > 0 ? (
+                    <Etiket className="bg-rose-50 text-rose-700">N11&apos;de {fark} fazla</Etiket>
+                  ) : (
+                    <Etiket className="bg-amber-50 text-amber-700">{-fark} IMEI N11&apos;de yok</Etiket>
+                  )
+                ) : (
+                  <Etiket className="bg-slate-100 text-slate-500">Satışta değil</Etiket>
+                )}
               </div>
             )}
           </div>
+
+          {detay && urun && (
+            <div className="mt-4 grid grid-cols-3 gap-3">
+              <Sayi etiket="N11'de" deger={sayi(urun.n11Adet)} />
+              <Sayi etiket="Olması gereken" deger={sayi(hedef)} renk="#059669" />
+              <Sayi etiket="Fark" deger={`${fark > 0 ? "+" : ""}${fark}`} renk={fark === 0 ? "#059669" : "#e11d48"} />
+            </div>
+          )}
         </div>
 
         {detayHata && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-bold text-rose-700">{detayHata}</div>}
+        {mesaj && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-bold text-amber-800">{mesaj}</div>}
         {detayYukleniyor && <div className="py-10 text-center text-[14px] font-bold text-slate-400">Cihazlar okunuyor...</div>}
 
         {detay && urun && (
           <>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-[13px] font-semibold text-slate-600">
-              N11&apos;de <b>ürün başına tek ilan ve tek fiyat</b> vardır; fiyat bu ürünün tüm cihazları için geçerlidir. N11&apos;deki adet, bu ürüne bağlı ve
-              <b> stokta olan IMEI sayısı</b> kadar olmalıdır. Bu ekran şu an <b>sadece okur</b>; IMEI anahtarları ve N11&apos;e yazma sonraki adımda açılacak.
-            </div>
+            {detay.plan && urun.devralindi && detay.plan.fark !== 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4">
+                <div>
+                  <div className="text-[14px] font-black text-rose-900">
+                    N11&apos;de {sayi(detay.plan.n11Adet)} adet var, olması gereken {sayi(detay.plan.hedef)}
+                  </div>
+                  <div className="text-[12px] font-semibold text-rose-800">
+                    {detay.plan.yazilabilir
+                      ? "Onaylarsan N11'e olması gereken adet gönderilir. İşlem N11'de birkaç dakika içinde uygulanır."
+                      : detay.plan.sebep}
+                    {!detay.plan.yazmaAcik && " N11'e yazma şu an kapalı."}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={islemde || !detay.plan.yazilabilir || !detay.plan.yazmaAcik}
+                  onClick={() => detay.plan && void adetYaz(detay.plan)}
+                  className="rounded-lg bg-rose-600 px-4 py-2 text-[13px] font-black text-white hover:bg-rose-700 disabled:opacity-40"
+                >
+                  N11 adedini {sayi(detay.plan.hedef)} yap
+                </button>
+              </div>
+            )}
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-              <Kart etiket="N11 adedi" deger={sayi(urun.n11Adet)} alt={urun.acik ? "satışta" : `satışta değil (${urun.satisDurumu || urun.syncDurumu || "-"})`} renk="#7c3aed" />
-              <Kart etiket="N11'e sayılacak IMEI" deger={sayi(sayilan)} alt="stokta + talepte" renk="#10b981" />
-              <Kart etiket="Fark" deger={`${urun.n11Adet - sayilan > 0 ? "+" : ""}${urun.n11Adet - sayilan}`} alt="N11 adedi − sayılacak IMEI" renk={urun.n11Adet === sayilan ? "#10b981" : "#e11d48"} />
-              <Kart etiket="Fiyat" deger={tl(urun.fiyat)} alt={urun.listeFiyat ? `liste ${tl(urun.listeFiyat)}` : undefined} />
-              <Kart etiket="Son yenileme" deger={urun.sonSenkron ? new Date(urun.sonSenkron).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" }) : "-"} alt={tarihSaat(urun.sonSenkron)} />
-            </div>
+            {urun.devralindi && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div>
+                  <div className="text-[14px] font-black text-slate-900">IMEI&apos;siz adet</div>
+                  <div className="text-[12px] font-semibold text-slate-500">
+                    N11&apos;de IMEI&apos;si bilinmeyen adetler. Olması gereken = açık IMEI&apos;ler ({sayi(urun.aktifStokta)}) + IMEI&apos;siz adet ({sayi(urun.imesizAdet)}) = {sayi(urun.hedef)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button type="button" disabled={islemde || urun.imesizAdet <= 0} onClick={() => void imesizDegistir(urun.urunId, urun.imesizAdet - 1)} className="h-9 w-9 rounded-lg border border-slate-200 text-[18px] font-black text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+                    −
+                  </button>
+                  <span className="w-10 text-center text-[20px] font-black text-slate-900">{sayi(urun.imesizAdet)}</span>
+                  <button type="button" disabled={islemde} onClick={() => void imesizDegistir(urun.urunId, urun.imesizAdet + 1)} className="h-9 w-9 rounded-lg border border-slate-200 text-[18px] font-black text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+                    +
+                  </button>
+                </div>
+              </div>
+            )}
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            {urun.devralindi && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[14px] font-black text-slate-900">Cihaz ekle</div>
+                    <div className="text-[12px] font-semibold text-slate-500">Stokta olan aynı ürünü bu N11 ürününe bağla. N11&apos;e yazmaz; yalnız &quot;olması gereken&quot; adet artar.</div>
+                  </div>
+                  <button type="button" onClick={() => (ekleAcik ? setEkleAcik(false) : void ekleAc(urun.urunId))} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-bold text-slate-700 hover:bg-slate-50">
+                    {ekleAcik ? "Kapat" : "Cihaz ekle"}
+                  </button>
+                </div>
+
+                {ekleAcik && (
+                  <div className="mt-3 space-y-3">
+                    {adayYukleniyor ? (
+                      <div className="text-[13px] font-bold text-slate-400">Stoktaki uygun cihazlar okunuyor...</div>
+                    ) : adaylar.length === 0 ? (
+                      <div className="rounded-lg bg-amber-50 p-3 text-[12px] font-semibold text-amber-800">Bu ürüne uyan, başka bir N11 ürününe bağlı olmayan stoklu cihaz bulunamadı. Aşağıya IMEI yazarak da ekleyebilirsin.</div>
+                    ) : (
+                      <div className="max-h-[260px] overflow-auto rounded-lg border border-slate-100">
+                        <table className="w-full text-[13px]">
+                          <tbody>
+                            {adaylar.map((aday) => (
+                              <tr key={aday.imei} className="border-t border-slate-100 first:border-t-0">
+                                <td className="w-8 px-3 py-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={eklenecek.has(aday.imei)}
+                                    onChange={() =>
+                                      setEklenecek((onceki) => {
+                                        const sonraki = new Set(onceki);
+
+                                        if (sonraki.has(aday.imei)) sonraki.delete(aday.imei);
+                                        else sonraki.add(aday.imei);
+
+                                        return sonraki;
+                                      })
+                                    }
+                                  />
+                                </td>
+                                <td className="py-2 pr-3 font-mono text-[13px] font-bold text-slate-900">{aday.imei}</td>
+                                <td className="px-3 py-2 text-slate-600">{[aday.model, aday.hafiza, aday.renk, aday.grade, aday.pil, aday.depo].filter(Boolean).join(" · ")}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input value={serbestImei} onChange={(event) => setSerbestImei(event.target.value)} placeholder="Ya da IMEI yaz (birden fazla için boşluk/virgül)" className="h-9 min-w-[260px] flex-1 rounded-lg border border-slate-200 px-3 font-mono text-[12px] font-semibold" />
+                      <button type="button" disabled={islemde || (eklenecek.size === 0 && !serbestImei.trim())} onClick={() => void cihazEkle(urun.urunId)} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-40">
+                        Seçilenleri ekle ({eklenecek.size + serbestImei.split(/[\s,;]+/).filter(Boolean).length})
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-[15px] font-black text-slate-900">Bağlı IMEI&apos;ler ({sayi(detay.cihazlar.length)})</div>
+                <div className="text-[15px] font-black text-slate-900">Cihazlar ({sayi(detay.cihazlar.length)})</div>
                 <input
                   value={imeiArama}
                   onChange={(event) => setImeiArama(event.target.value.replace(/\D/g, "").slice(0, 15))}
-                  placeholder="IMEI ara..."
-                  className="h-10 w-64 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-violet-400"
+                  placeholder="IMEI ara"
+                  className="h-10 w-60 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-slate-400"
                 />
               </div>
 
               {detay.cihazlar.length === 0 ? (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-[13px] font-bold text-amber-800">
-                  Bu ürüne bağlı hiç IMEI bilinmiyor ({sayi(urun.n11Adet)} adet IMEI'siz). Bu adetler ileride IMEI'lerle eşleştirilecek.
+                <div className="rounded-xl bg-amber-50 p-4 text-[13px] font-semibold text-amber-800">
+                  Bu ürüne bağlı IMEI bilinmiyor. N11&apos;deki {sayi(urun.n11Adet)} adet IMEI&apos;siz görünüyor.
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-100">
-                  <table className="w-full min-w-[820px] text-[13px]">
-                    <thead className="bg-slate-50">
-                      <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
-                        <th className="px-3 py-2">IMEI</th>
-                        <th className="px-3 py-2">Cihaz</th>
-                        <th className="px-3 py-2">Depo</th>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-[13px]">
+                    <thead>
+                      <tr className="text-left text-[12px] font-semibold text-slate-400">
+                        <th className="py-2 pr-3">IMEI</th>
                         <th className="px-3 py-2">Durum</th>
-                        <th className="px-3 py-2">N11&apos;e sayılır</th>
-                        <th className="px-3 py-2">Nereden biliniyor</th>
+                        <th className="py-2 pl-3 text-right">N11&apos;de</th>
                       </tr>
                     </thead>
                     <tbody>
                       {cihazlar.map((cihaz) => (
                         <tr key={cihaz.imei} className="border-t border-slate-100">
-                          <td className="px-3 py-2">
-                            <button type="button" onClick={() => kopyala(cihaz.imei)} title="Kopyala" className="font-mono text-[12px] font-bold text-slate-800 hover:text-violet-700">
+                          <td className="py-3 pr-3">
+                            <button type="button" onClick={() => kopyala(cihaz.imei)} title="Kopyala" className="font-mono text-[14px] font-bold text-slate-900 hover:text-violet-700">
                               {cihaz.imei}
                             </button>
+                            <div className="mt-0.5 text-[12px] font-semibold text-slate-500">
+                              {[cihaz.grade, cihaz.pil, cihaz.depo].filter(Boolean).join(" · ") || "-"}
+                            </div>
                           </td>
-                          <td className="px-3 py-2 text-slate-600">
-                            {[cihaz.grade, cihaz.renk, cihaz.hafiza, cihaz.pil].filter(Boolean).join(" · ") || "-"}
+                          <td className="px-3 py-3">
+                            <Etiket className={DURUM_STIL[cihaz.durum] ?? DURUM_STIL.DIGER}>{cihaz.durumAciklama}</Etiket>
                           </td>
-                          <td className="px-3 py-2 font-bold text-slate-600">{cihaz.depo || "-"}</td>
-                          <td className="px-3 py-2">
-                            <Chip className={DURUM_STIL[cihaz.durum] ?? DURUM_STIL.DIGER}>{cihaz.durumAciklama}</Chip>
-                          </td>
-                          <td className="px-3 py-2">
-                            <span
-                              title="Şimdilik sadece gösterim: anahtar sonraki adımda açılacak"
-                              className={`inline-flex h-5 w-9 items-center rounded-full px-0.5 opacity-70 ${cihaz.n11Sayilir ? "justify-end bg-emerald-500" : "justify-start bg-slate-300"}`}
+                          <td className="py-3 pl-3 text-right">
+                            <button
+                              type="button"
+                              disabled={islemde || !urun.devralindi}
+                              onClick={() => void anahtarDegistir(urun.urunId, cihaz.imei, !cihaz.acik)}
+                              title={urun.devralindi ? (cihaz.acik ? "N11'de açık: kapatmak için tıkla" : "N11'de kapalı: açmak için tıkla") : "Önce ürünler listesinde 'Mevcut IMEI'leri devral' yap"}
+                              className={`inline-flex h-5 w-9 items-center rounded-full px-0.5 transition ${cihaz.acik ? "justify-end bg-emerald-500" : "justify-start bg-slate-300"} ${urun.devralindi ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}
                             >
-                              <span className="h-4 w-4 rounded-full bg-white shadow" />
-                            </span>
-                            <span className={`ml-2 text-[11px] font-black ${cihaz.n11Sayilir ? "text-emerald-600" : "text-slate-400"}`}>{cihaz.n11Sayilir ? "Evet" : "Hayır"}</span>
+                              <span className="h-4 w-4 rounded-full bg-white" />
+                            </button>
                           </td>
-                          <td className="px-3 py-2 text-[12px] font-semibold text-slate-500">{cihaz.kaynaklar.map((kaynak) => KAYNAK_ETIKET[kaynak]).join(", ")}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               )}
+              <div className="mt-3 text-[12px] font-semibold text-slate-400">
+                Anahtar yalnız panelde &quot;olması gereken&quot; adedi değiştirir. N11&apos;e yazma bir sonraki adımda eklenecek, şimdilik N11&apos;deki adet değişmez.
+              </div>
             </div>
 
-            {detay.kayitlar.length > 1 && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="mb-2 text-[13px] font-black text-slate-800">Bu ürün numarasına bağlı stok kodu geçmişi</div>
+            <details className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <summary className="cursor-pointer text-[14px] font-black text-slate-700">Teknik detay</summary>
+              <div className="mt-3 space-y-3 text-[13px] font-semibold text-slate-600">
                 <div className="flex flex-wrap gap-2">
-                  {detay.kayitlar.map((kayit, index) => (
-                    <Chip key={`${kayit.stokKodu}-${index}`} className={index === 0 ? "border-violet-200 bg-violet-50 text-violet-700" : ""}>
-                      <span className="font-mono">{kayit.stokKodu}</span>&nbsp;· adet {kayit.adet} · {tarihSaat(kayit.sonSenkron)}
-                      {index === 0 ? " (güncel)" : ""}
-                    </Chip>
-                  ))}
+                  <button type="button" onClick={() => kopyala(urun.urunId)} className="rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50">
+                    N11 ürün no: <span className="font-mono">{urun.urunId}</span>
+                  </button>
+                  <button type="button" onClick={() => kopyala(urun.stokKodu)} className="rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50">
+                    Stok kodu: <span className="font-mono">{urun.stokKodu || "-"}</span>
+                  </button>
+                  <span className="rounded-lg border border-slate-200 px-3 py-1.5">Son yenileme: {tarihSaat(urun.sonSenkron)}</span>
+                </div>
+                {detay.kayitlar.length > 1 && (
+                  <div>
+                    <div className="mb-1 text-[12px] font-bold text-slate-500">Stok kodu geçmişi</div>
+                    <div className="flex flex-wrap gap-2">
+                      {detay.kayitlar.map((kayit, index) => (
+                        <Etiket key={`${kayit.stokKodu}-${index}`} className={index === 0 ? "bg-violet-50 text-violet-700" : ""}>
+                          <span className="font-mono">{kayit.stokKodu}</span>&nbsp;· adet {kayit.adet}
+                          {index === 0 ? " (güncel)" : ""}
+                        </Etiket>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {detay.islemler && detay.islemler.length > 0 && (
+                  <div>
+                    <div className="mb-1 text-[12px] font-bold text-slate-500">N11&apos;e gönderilen adetler</div>
+                    <div className="space-y-0.5 text-[12px] font-medium">
+                      {detay.islemler.map((islem) => (
+                        <div key={islem.id}>
+                          {tarihSaat(islem.tarih)} · {islem.onceki} → {islem.hedef} · <b>{islem.durum}</b>
+                          {islem.taskId ? ` · görev ${islem.taskId}` : ""}
+                          {islem.mesaj ? ` · ${islem.mesaj}` : ""}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <div className="mb-1 text-[12px] font-bold text-slate-500">IMEI&apos;ler nereden biliniyor</div>
+                  <div className="space-y-0.5 text-[12px] font-medium">
+                    {detay.cihazlar.map((cihaz) => (
+                      <div key={cihaz.imei}>
+                        <span className="font-mono">{cihaz.imei}</span> · {cihaz.kaynaklar.map((kaynak) => KAYNAK_ETIKET[kaynak]).join(", ")}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
-            )}
+            </details>
           </>
         )}
       </div>
@@ -356,25 +663,31 @@ export default function N11Yeni() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="text-[18px] font-black text-slate-900">N11 Ürünleri (Yeni)</div>
-          <div className="text-[12px] font-semibold text-slate-500">
-            Salt okunur: her satır bir N11 ürünüdür. &quot;Cihazlar&quot; ile ürüne bağlı IMEI&apos;leri görürsün. N11&apos;e hiçbir şey yazılmaz.
-          </div>
+        <div className="text-[20px] font-black text-slate-900">N11 Ürünleri</div>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => csvIndir(gorunen)} disabled={gorunen.length === 0} className="rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+            Excel indir
+          </button>
+          <button type="button" onClick={() => void yukle()} disabled={loading} className="rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+            {loading ? "Okunuyor..." : "Yenile"}
+          </button>
         </div>
-        <button type="button" onClick={() => void yukle()} disabled={loading} className="rounded-xl bg-violet-600 px-5 py-2.5 text-[14px] font-black text-white hover:bg-violet-700 disabled:opacity-50">
-          {loading ? "Okunuyor..." : "Yenile ↻"}
-        </button>
       </div>
 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-bold text-rose-700">{error}</div>}
+      {mesaj && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-bold text-amber-800">{mesaj}</div>}
 
-      {ozet && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kart etiket="Satıştaki ürün" deger={sayi(ozet.acik)} alt={`${sayi(ozet.kapali)} kapalı`} renk="#7c3aed" />
-          <Kart etiket="N11 adedi" deger={sayi(ozet.n11Adet)} alt="satıştaki ürünlerin toplamı" />
-          <Kart etiket="Stoktaki bağlı IMEI" deger={sayi(ozet.stokta)} alt="N11'e sayılması gereken" renk="#10b981" />
-          <Kart etiket="Adedi farklı ürün" deger={sayi(ozet.farkliUrun)} alt="N11 adedi ≠ bağlı IMEI" renk={ozet.farkliUrun > 0 ? "#e11d48" : "#10b981"} />
+      {ozet && ozet.acik > ozet.devralUrun && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-200 bg-violet-50 p-4">
+          <div>
+            <div className="text-[14px] font-black text-violet-900">{sayi(ozet.acik - ozet.devralUrun)} satıştaki ürün henüz devralınmadı</div>
+            <div className="text-[12px] font-semibold text-violet-800">
+              Devir, her ürünün stoktaki bağlı IMEI&apos;lerini panele anahtar olarak kaydeder. N11&apos;e hiçbir şey yazılmaz, adetler değişmez; sonra ürün ürün düzeltirsin.
+            </div>
+          </div>
+          <button type="button" disabled={islemde} onClick={() => void devralYap()} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-50">
+            {islemde ? "Devralınıyor..." : "Mevcut IMEI'leri devral"}
+          </button>
         </div>
       )}
 
@@ -382,37 +695,28 @@ export default function N11Yeni() {
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {(
             [
-              ["acik", `Satışa Açık · ${ozet ? sayi(ozet.acik) : "-"}`],
-              ["kapali", `Satışa Kapalı · ${ozet ? sayi(ozet.kapali) : "-"}`],
+              ["acik", `Satışta ${ozet ? sayi(ozet.acik) : ""}`],
+              ["kapali", `Kapalı ${ozet ? sayi(ozet.kapali) : ""}`],
             ] as const
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`rounded-lg px-4 py-2 text-[13px] font-black ${tab === id ? "bg-violet-600 text-white" : "border border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+              className={`rounded-full px-4 py-1.5 text-[13px] font-bold ${tab === id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
             >
               {label}
             </button>
           ))}
-        </div>
-
-        <div className="mb-3 flex flex-wrap items-center gap-2">
           <input
             value={arama}
             onChange={(event) => setArama(event.target.value)}
-            placeholder="Ürün adı, IMEI, N11 ürün no ya da stok kodu ara..."
-            className="h-10 min-w-[260px] flex-1 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-violet-400"
+            placeholder="Ürün, IMEI veya SKU ara"
+            className="ml-2 h-10 min-w-[220px] flex-1 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-slate-400"
           />
-          <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700">
-            <input type="checkbox" checked={sadeceFarkli} onChange={(event) => setSadeceFarkli(event.target.checked)} />
-            Sadece adedi farklı olanlar
-          </label>
-          <select value={siralama} onChange={(event) => setSiralama(event.target.value as typeof siralama)} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
-            <option value="adet">Sırala: N11 adedi (çoktan aza)</option>
-            <option value="fark">Sırala: fark (büyükten küçüğe)</option>
-            <option value="guncel">Sırala: son yenileme</option>
-            <option value="ad">Sırala: ürün adı</option>
+          <select value={filtre} onChange={(event) => setFiltre(event.target.value as typeof filtre)} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
+            <option value="hepsi">Hepsi</option>
+            <option value="kontrol">Kontrol gerekenler{ozet ? ` (${sayi(ozet.farkliUrun)})` : ""}</option>
           </select>
         </div>
 
@@ -421,50 +725,33 @@ export default function N11Yeni() {
         ) : sayfaListe.length === 0 ? (
           <div className="py-10 text-center text-[14px] font-bold text-slate-400">Bu filtreyle ürün yok.</div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-100">
-            <table className="w-full min-w-[900px] text-[13px]">
-              <thead className="bg-slate-50">
-                <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
-                  <th className="px-3 py-2">Ürün</th>
-                  <th className="px-3 py-2 text-right">N11 adet</th>
-                  <th className="px-3 py-2 text-right">Bağlı IMEI (stokta)</th>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-[13px]">
+              <thead>
+                <tr className="text-left text-[12px] font-semibold text-slate-400">
+                  <th className="py-2 pr-3">Ürün</th>
+                  <th className="px-3 py-2 text-right">Adet</th>
                   <th className="px-3 py-2">Durum</th>
-                  <th className="px-3 py-2 text-right">Fiyat</th>
-                  <th className="px-3 py-2 text-right">Aksiyon</th>
+                  <th className="py-2 pl-3"></th>
                 </tr>
               </thead>
               <tbody>
                 {sayfaListe.map((urun) => (
-                  <tr key={urun.urunId} className="border-t border-slate-100 align-top">
-                    <td className="px-3 py-2.5">
-                      <div className="font-black text-slate-900">{urun.baslik}</div>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {urun.grade && <Chip>{urun.grade}</Chip>}
-                        {urun.renk && <Chip>{urun.renk}</Chip>}
-                        {urun.hafiza && <Chip>{urun.hafiza}</Chip>}
-                        {urun.garanti && <Chip>{urun.garanti}</Chip>}
-                      </div>
-                      <div className="mt-1 text-[11px] font-semibold text-slate-400">
-                        N11 ürün no <span className="font-mono">{urun.urunId}</span> · stok kodu <span className="font-mono">{urun.stokKodu || "-"}</span>
-                      </div>
+                  <tr key={urun.urunId} className="border-t border-slate-100">
+                    <td className="py-3 pr-3">
+                      <div className="text-[14px] font-black text-slate-900">{urun.baslik}</div>
+                      <div className="mt-0.5 text-[12px] font-semibold text-slate-500">{[urun.renk, urun.grade, urun.garanti, tl(urun.fiyat)].filter(Boolean).join(" · ")}</div>
                     </td>
-                    <td className="px-3 py-2.5 text-right text-[18px] font-black text-slate-900">{sayi(urun.n11Adet)}</td>
-                    <td className="px-3 py-2.5 text-right">
-                      <div className="text-[18px] font-black text-emerald-600">{sayi(urun.stokta + urun.talepte)}</div>
-                      <div className="text-[11px] font-semibold text-slate-400">{sayi(urun.uye)} IMEI bağlı</div>
+                    <td className="px-3 py-3 text-right">
+                      <div className="text-[20px] font-black leading-tight text-slate-900">{sayi(urun.n11Adet)}</div>
+                      {urun.acik && farkOf(urun) !== 0 && <div className="text-[12px] font-semibold text-slate-400">olmalı {sayi(beklenen(urun))}</div>}
                     </td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex flex-col items-start gap-1">
-                        <Chip className={urun.acik ? "border-orange-200 bg-orange-50 text-orange-700" : "border-slate-200 bg-slate-50 text-slate-500"}>
-                          N11 {urun.acik ? "açık" : "kapalı"}
-                        </Chip>
-                        <FarkEtiketi urun={urun} />
-                      </div>
+                    <td className="px-3 py-3">
+                      <DurumEtiketi urun={urun} />
                     </td>
-                    <td className="px-3 py-2.5 text-right font-black text-slate-800">{tl(urun.fiyat)}</td>
-                    <td className="px-3 py-2.5 text-right">
-                      <button type="button" onClick={() => void detayAc(urun.urunId)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[12px] font-black text-slate-700 hover:bg-slate-50">
-                        Cihazlar
+                    <td className="py-3 pl-3 text-right">
+                      <button type="button" onClick={() => void detayAc(urun.urunId)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-bold text-slate-700 hover:bg-slate-50">
+                        Cihazlar ›
                       </button>
                     </td>
                   </tr>
@@ -474,7 +761,7 @@ export default function N11Yeni() {
           </div>
         )}
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px] font-bold text-slate-500">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px] font-semibold text-slate-500">
           <div>{sayi(gorunen.length)} ürün</div>
           <div className="flex items-center gap-2">
             <button type="button" disabled={sayfa <= 1} onClick={() => setSayfa((value) => Math.max(1, value - 1))} className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-40">
@@ -489,6 +776,39 @@ export default function N11Yeni() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Üst sekmeler: Ürünler | Siparişler
+export default function N11Yeni() {
+  const [bolum, setBolum] = useState<"urunler" | "siparisler" | "iadeler" | "sorular" | "fiyatlar" | "raporlar">("urunler");
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        {(
+          [
+            ["urunler", "Ürünler"],
+            ["siparisler", "Siparişler"],
+            ["iadeler", "İadeler"],
+            ["sorular", "Sorular"],
+            ["fiyatlar", "Fiyatlar"],
+            ["raporlar", "Raporlar"],
+          ] as const
+        ).map(([id, etiket]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setBolum(id)}
+            className={`rounded-xl px-5 py-2 text-[14px] font-black ${bolum === id ? "bg-violet-600 text-white" : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+          >
+            {etiket}
+          </button>
+        ))}
+      </div>
+
+      {bolum === "urunler" ? <UrunlerEkrani /> : bolum === "siparisler" ? <N11Siparisler /> : bolum === "iadeler" ? <N11Iadeler /> : bolum === "sorular" ? <N11Sorular /> : bolum === "fiyatlar" ? <N11Fiyatlar /> : <N11Raporlar />}
     </div>
   );
 }
