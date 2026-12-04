@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   try {
     const sonuc = await adetYaz(getPool(), urunId, beklenenN11Adet, beklenenHedef, `yonetici:${auth.session.userId ?? "-"}`);
 
-    return json({ success: true, taskId: sonuc.taskId, taskStatus: sonuc.taskStatus, islemId: sonuc.islemId });
+    return json({ success: true, taskId: sonuc.taskId, taskStatus: sonuc.taskStatus, islemId: sonuc.islemId, uygulandi: sonuc.uygulandi });
   } catch (error) {
     console.error("N11_YENI_ADET_ERROR:", error);
 

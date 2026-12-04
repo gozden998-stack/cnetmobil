@@ -11,7 +11,7 @@
 import type { Pool } from "pg";
 
 import { islemEkle, islemGuncelle, sonIslemdenBuyana } from "./anahtar";
-import { n11StokAdediGonder, n11YazmaAcik } from "./n11api";
+import { n11GorevSorgula, n11StokAdediGonder, n11YazmaAcik } from "./n11api";
 import { getN11UrunListe, type N11UrunSatir } from "./urunler";
 
 export type AdetPlani = {
@@ -58,7 +58,45 @@ export async function adetPlaniGetir(pool: Pool, urunId: string): Promise<AdetPl
   return planla(liste.urunler.find((urun) => urun.urunId === urunId));
 }
 
-export type AdetYazSonucu = { taskId: string | null; taskStatus: string; islemId: string; plan: AdetPlani };
+export type AdetYazSonucu = { taskId: string | null; taskStatus: string; islemId: string; plan: AdetPlani; uygulandi: boolean };
+
+const bekle = (ms: number) => new Promise((coz) => setTimeout(coz, ms));
+
+// N11 görevi işlenene kadar kısa süre (en çok ~12 sn) bekler. Görev BAŞARILI olursa panel kopyasındaki adet hemen güncellenir
+// (bir sonraki toplu N11 çekimi zaten aynı değeri yazar). Reddedilirse hata döner, kopyaya dokunulmaz.
+async function gorevSonucunuBekle(pool: Pool, islemId: string, taskId: string, urunId: string, stokKodu: string, hedef: number): Promise<boolean> {
+  for (let deneme = 0; deneme < 6; deneme += 1) {
+    await bekle(deneme === 0 ? 1500 : 2000);
+
+    let detay;
+
+    try {
+      detay = await n11GorevSorgula(taskId);
+    } catch {
+      continue;
+    }
+
+    const satir = detay.satirlar.find((item) => item.stokKodu === stokKodu) ?? detay.satirlar[0];
+    const durum = satir?.durum ?? "";
+
+    if (durum === "SUCCESS") {
+      await pool.query(`UPDATE public.online_listings SET quantity = $3 WHERE channel = 'N11' AND external_product_id = $1 AND external_stock_code = $2`, [urunId, stokKodu, hedef]);
+      await islemGuncelle(pool, islemId, "UYGULANDI", taskId, null);
+
+      return true;
+    }
+
+    if (["FAIL", "REJECT", "PARTIAL_SUCCESS", "ERROR"].includes(durum) || detay.durum === "REJECT") {
+      const mesaj = satir?.nedenler.length ? satir.nedenler.join(" | ") : "N11 stok güncellemesini işlerken reddetti.";
+
+      await islemGuncelle(pool, islemId, "REDDEDILDI", taskId, mesaj);
+
+      throw new Error(mesaj);
+    }
+  }
+
+  return false;
+}
 
 export async function adetYaz(pool: Pool, urunId: string, beklenenN11Adet: number, beklenenHedef: number, kullanici: string): Promise<AdetYazSonucu> {
   if (!n11YazmaAcik()) throw new Error("N11'e yazma kapalı (açmak için N11_YENI_YAZMA=on gerekir).");
@@ -119,7 +157,9 @@ export async function adetYaz(pool: Pool, urunId: string, beklenenN11Adet: numbe
       console.error("N11_YENI_TASK_KAYIT_ERROR:", error);
     }
 
-    return { taskId: sonuc.taskId, taskStatus: sonuc.taskStatus, islemId, plan };
+    const uygulandi = await gorevSonucunuBekle(pool, islemId, sonuc.taskId, urunId, plan.stokKodu, plan.hedef);
+
+    return { taskId: sonuc.taskId, taskStatus: sonuc.taskStatus, islemId, plan, uygulandi };
   } catch (error) {
     // Ağ/zaman aşımı gibi hatalarda kayıt GONDERILIYOR kalmasın
     const mesaj = error instanceof Error ? error.message : String(error);

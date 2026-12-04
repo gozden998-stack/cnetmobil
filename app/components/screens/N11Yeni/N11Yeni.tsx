@@ -351,7 +351,11 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
 
       if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
 
-      setMesaj(`N11'e gönderildi (görev ${payload.taskId}). N11 işleyince adet bir sonraki yenilemede (en geç ~15 dk) burada güncellenir.`);
+      setMesaj(
+        payload.uygulandi
+          ? `N11 adedi ${plan.hedef} olarak güncellendi (görev ${payload.taskId} başarılı).`
+          : `N11'e gönderildi (görev ${payload.taskId}). N11 henüz işlemedi; adet N11 işleyip panel yenilenince burada güncellenir.`
+      );
       await detayAc(plan.urunId, true);
     } catch (e: any) {
       setMesaj(e?.message || "Adet gönderilemedi.");
