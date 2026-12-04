@@ -32,9 +32,9 @@ export async function POST(request: NextRequest) {
     const pool = getPool();
 
     if (body?.action === "plan") {
-      const { imeiler, tekrar } = imeiListesiniAyikla(String(body.metin ?? "").slice(0, 200_000));
+      const { imeiler, tekrar, gradeler } = imeiListesiniAyikla(String(body.metin ?? "").slice(0, 200_000));
 
-      return json({ success: true, ...(await topluPlan(pool, imeiler, tekrar)) });
+      return json({ success: true, ...(await topluPlan(pool, imeiler, tekrar, { varsayilan: String(body.grade ?? ""), gradeler })) });
     }
 
     if (body?.action === "ekle") {

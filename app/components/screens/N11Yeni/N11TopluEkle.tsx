@@ -23,12 +23,13 @@ type EkleSonucu = { eklenen: number; atlanan: { imei: string; sebep: string }[];
 
 const varyantMetni = (v: Varyant) => [v.marka, v.model, v.hafiza, v.renk, v.grade && `Grade ${v.grade}`, v.garanti].filter(Boolean).join(" · ");
 
-export default function N11TopluEkle({ onIlanAc, baslangicMetin = "", onMetin }: { onIlanAc: (baslangicImei: string, ekImeiler: string[]) => void; baslangicMetin?: string; onMetin?: (metin: string) => void }) {
+export default function N11TopluEkle({ onIlanAc, baslangicMetin = "", onMetin }: { onIlanAc: (baslangicImei: string, ekImeiler: string[], grade: string) => void; baslangicMetin?: string; onMetin?: (metin: string) => void }) {
   const [metin, setMetinDurum] = useState(baslangicMetin);
   const setMetin = (deger: string) => {
     setMetinDurum(deger);
     onMetin?.(deger);
   };
+  const [grade, setGrade] = useState("");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [sonuc, setSonuc] = useState<EkleSonucu | null>(null);
   const [islemde, setIslemde] = useState(false);
@@ -71,7 +72,7 @@ export default function N11TopluEkle({ onIlanAc, baslangicMetin = "", onMetin }:
     setSonuc(null);
 
     try {
-      const data = await istek({ action: "plan", metin });
+      const data = await istek({ action: "plan", metin, grade });
 
       setPlan(data as Plan);
     } catch (e: any) {
@@ -88,7 +89,7 @@ export default function N11TopluEkle({ onIlanAc, baslangicMetin = "", onMetin }:
     try {
       const data = await istek({ action: "ekle", gruplar: gruplar.map((grup) => ({ urunId: grup.urunId, imeiler: grup.imeiler })) });
 
-      const yeniPlan = await istek({ action: "plan", metin });
+      const yeniPlan = await istek({ action: "plan", metin, grade });
 
       setPlan(yeniPlan as Plan);
       setSonuc(data as EkleSonucu);
@@ -127,13 +128,26 @@ export default function N11TopluEkle({ onIlanAc, baslangicMetin = "", onMetin }:
             setPlan(null);
           }}
           rows={6}
-          placeholder="Her satıra bir IMEI (virgül, boşluk, sekme de olur)"
+          placeholder={"Her satıra bir IMEI. İstersen yanına grade yaz: 350000000000001 A"}
           className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-[13px] outline-none focus:border-violet-400"
         />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={islemde || !metin.trim()} onClick={() => void kontrolEt()} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-50">
             {islemde ? "Kontrol ediliyor..." : "Kontrol et"}
           </button>
+          <select
+            value={grade}
+            onChange={(event) => {
+              setGrade(event.target.value);
+              setPlan(null);
+            }}
+            className="h-9 rounded-lg border border-slate-200 px-2 text-[13px] font-bold text-slate-700"
+          >
+            <option value="">Grade: stoktan al</option>
+            <option value="A">Hepsi A Kalite</option>
+            <option value="B">Hepsi B Kalite</option>
+            <option value="C">Hepsi C Kalite</option>
+          </select>
           <label className="cursor-pointer rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50">
             Excel / CSV yükle
             <input type="file" accept=".xlsx,.xls,.csv,.txt" className="hidden" onChange={(event) => void dosyaYukle(event.target.files?.[0] ?? null)} />
@@ -198,7 +212,7 @@ export default function N11TopluEkle({ onIlanAc, baslangicMetin = "", onMetin }:
                       {grup.gradeBelirsiz && <div className="text-[11px] font-bold text-amber-700">Grade belirsiz: sihirbazda kontrol et.</div>}
                       <div className="font-mono text-[11px] text-slate-500">{grup.imeiler.slice(0, 6).join(", ")}{grup.imeiler.length > 6 ? ` ... +${grup.imeiler.length - 6}` : ""}</div>
                     </div>
-                    <button type="button" onClick={() => onIlanAc(grup.imeiler[0], grup.imeiler.slice(1))} className="rounded-lg bg-violet-600 px-3 py-2 text-[12px] font-black text-white hover:bg-violet-700">
+                    <button type="button" onClick={() => onIlanAc(grup.imeiler[0], grup.imeiler.slice(1), grup.varyant.grade)} className="rounded-lg bg-violet-600 px-3 py-2 text-[12px] font-black text-white hover:bg-violet-700">
                       İlan aç
                     </button>
                   </div>

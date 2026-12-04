@@ -38,17 +38,28 @@ export type TopluPlan = {
 
 const text = (value: unknown) => String(value ?? "").trim();
 
-export function imeiListesiniAyikla(ham: string): { imeiler: string[]; tekrar: number } {
-  const parcalar = ham
-    .split(/[^0-9]+/)
-    .map((parca) => parca.trim())
-    .filter(Boolean);
+// Satır başına grade yazılabilir: "350000000000001 A" / "350000000000001;B Kalite" (tek başına A/B/C harfi aranır)
+export function imeiListesiniAyikla(ham: string): { imeiler: string[]; tekrar: number; gradeler: Record<string, string> } {
+  const parcalar: string[] = [];
+  const gradeler: Record<string, string> = {};
+
+  for (const satir of ham.split("\n")) {
+    const bulunan = satir.split(/[^0-9]+/).filter((parca) => parca.length >= 8);
+    const harf = satir.match(/(?:^|[^0-9A-Za-z])([abcABC])(?:$|[^0-9A-Za-z])/);
+
+    for (const parca of bulunan) {
+      parcalar.push(parca);
+
+      if (harf && /^[0-9]{15}$/.test(parca)) gradeler[parca] = gradeEtiketi(harf[1]);
+    }
+  }
+
   const tekil = Array.from(new Set(parcalar));
 
-  return { imeiler: tekil, tekrar: parcalar.length - tekil.length };
+  return { imeiler: tekil, tekrar: parcalar.length - tekil.length, gradeler };
 }
 
-export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0): Promise<TopluPlan> {
+export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0, grade: { varsayilan?: string; gradeler?: Record<string, string> } = {}): Promise<TopluPlan> {
   await ensureN11YeniTables(pool);
 
   const liste = Array.from(new Set(imeiler.map(text).filter(Boolean)));
@@ -123,13 +134,13 @@ export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0): Prom
       continue;
     }
 
-    const grade = gradeEtiketi(row.grade);
+    const gradeAdi = gradeEtiketi(grade.gradeler?.[imei]) || gradeEtiketi(grade.varsayilan) || gradeEtiketi(row.grade);
     const varyant: Varyant = {
       marka: baslikHarfi(row.brand),
       model: baslikHarfi(modelTemizle(row.model, row.brand)),
       hafiza: bellekEtiketi(row.memory),
       renk: baslikHarfi(row.color),
-      grade,
+      grade: gradeAdi,
       garanti: garantiEtiketi(row.warranty),
     };
     const anahtar = varyantAnahtari(varyant);
@@ -152,7 +163,7 @@ export async function topluPlan(pool: Pool, imeiler: string[], tekrar = 0): Prom
 
     satirlar.push({ imei, durum: "YENI_ILAN", varyant, urunId: "", baslik: "", sebep: "" });
 
-    const grup = yeniGruplar.get(anahtar) ?? { anahtar, varyant, imeiler: [], gradeBelirsiz: grade === "" };
+    const grup = yeniGruplar.get(anahtar) ?? { anahtar, varyant, imeiler: [], gradeBelirsiz: gradeAdi === "" };
 
     grup.imeiler.push(imei);
     yeniGruplar.set(anahtar, grup);

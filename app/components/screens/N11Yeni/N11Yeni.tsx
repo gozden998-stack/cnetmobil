@@ -174,7 +174,7 @@ function UrunlerEkrani() {
   const [islemde, setIslemde] = useState(false);
   const [gorunum, setGorunum] = useState<"liste" | "ilan" | "fiyatlar" | "toplu">("liste");
   const [topluMetin, setTopluMetin] = useState("");
-  const [ilanBaslangic, setIlanBaslangic] = useState<{ imei: string; ek: string[] } | null>(null);
+  const [ilanBaslangic, setIlanBaslangic] = useState<{ imei: string; ek: string[]; grade: string } | null>(null);
   const [fiyatGirdi, setFiyatGirdi] = useState<{ urunId: string; satis: string; liste: string } | null>(null);
   const [fiyatPlani, setFiyatPlani] = useState<{ gecerli: boolean; sebep: string | null; uyari: string | null; yuzde: number | null; yeniSatis: number; yeniListe: number } | null>(null);
   const [fiyatYazmaAcik, setFiyatYazmaAcik] = useState(false);
@@ -494,6 +494,7 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
           <N11IlanAc
             key={ilanBaslangic?.imei ?? "bos"}
             baslangicImei={ilanBaslangic?.imei}
+            baslangicGrade={ilanBaslangic?.grade}
             ekImeiler={ilanBaslangic?.ek}
             onBitti={ilanBaslangic ? () => setGorunum("toplu") : undefined}
           />
@@ -501,8 +502,8 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
           <N11TopluEkle
             baslangicMetin={topluMetin}
             onMetin={setTopluMetin}
-            onIlanAc={(imei, ek) => {
-              setIlanBaslangic({ imei, ek });
+            onIlanAc={(imei, ek, grade) => {
+              setIlanBaslangic({ imei, ek, grade });
               setGorunum("ilan");
             }}
           />

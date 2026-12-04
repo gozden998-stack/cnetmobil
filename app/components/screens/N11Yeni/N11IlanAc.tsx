@@ -46,7 +46,7 @@ function garantiDuzelt(deger: string): string {
 const girdiSinifi = "mt-1 block h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-semibold outline-none focus:border-slate-400";
 
 // baslangicImei/ekImeiler: toplu eklemeden gelir (ilk IMEI için ilan açılır, aynı varyanttaki ek IMEI'ler ilan oluşunca otomatik bağlanır)
-export default function N11IlanAc({ baslangicImei, ekImeiler, onBitti }: { baslangicImei?: string; ekImeiler?: string[]; onBitti?: () => void } = {}) {
+export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, onBitti }: { baslangicImei?: string; baslangicGrade?: string; ekImeiler?: string[]; onBitti?: () => void } = {}) {
   const [imei, setImei] = useState("");
   const [cihaz, setCihaz] = useState<Cihaz | null>(null);
   const [engel, setEngel] = useState<string | null>(null);
@@ -134,7 +134,7 @@ export default function N11IlanAc({ baslangicImei, ekImeiler, onBitti }: { basla
       if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
 
       setCihaz(payload.cihaz);
-      setVaryant(payload.cihaz.varyant);
+      setVaryant(baslangicGrade ? { ...payload.cihaz.varyant, grade: baslangicGrade } : payload.cihaz.varyant);
       setEngel(payload.engel ?? null);
       setMevcut(payload.mevcut ?? null);
       setVarsayilan(payload.varsayilan);
