@@ -19,6 +19,7 @@ import Idefix from './components/screens/Idefix/Idefix';
 import Hepsiburada from './components/screens/Hepsiburada/Hepsiburada';
 import Garantili from './components/screens/Garantili/Garantili';
 import StokRapor from './components/screens/StokRapor/StokRapor';
+import N11Yeni from './components/screens/N11Yeni/N11Yeni';
 import Merkez from './components/screens/Merkez/Merkez';
 import Ihale from './components/screens/Ihale/Ihale';
 import Tedarik from './components/screens/Tedarik/Tedarik';
@@ -700,7 +701,7 @@ export default function CnetmobilCmrFinalUltimate() {
   const [accessRole, setAccessRole] = useState('');
   const [adminSheetEditor, setAdminSheetEditor] = useState<AdminEditableSheetTarget | null>(null);
   
-  const [appMode, setAppMode] = useState<'ana_sayfa' | 'merkez' | 'online' | 'ikas' | 'idefix' | 'hepsiburada' | 'garantili' | 'alim' | 'paratika' | 'servis' | 'cep_tablet' | 'yna_list' | 'dis_kanal' | 'ikinci_el_apple' | 'ikinci_el_android' | 'imei_list' | 'kampanya_sifir' | 'thh' | 'cihaz_talep' | 'stok_rapor' | 'ihale' | 'wingsm_deger_puan' | 'tedarik' | 'odeme_talepleri'>('ana_sayfa');
+  const [appMode, setAppMode] = useState<'ana_sayfa' | 'merkez' | 'online' | 'ikas' | 'idefix' | 'hepsiburada' | 'garantili' | 'alim' | 'paratika' | 'servis' | 'cep_tablet' | 'yna_list' | 'dis_kanal' | 'ikinci_el_apple' | 'ikinci_el_android' | 'imei_list' | 'kampanya_sifir' | 'thh' | 'cihaz_talep' | 'stok_rapor' | 'n11_yeni' | 'ihale' | 'wingsm_deger_puan' | 'tedarik' | 'odeme_talepleri'>('ana_sayfa');
 
   // Super Admin panelinden normal panelde belirli ekrana direkt geçiş:
   // /?view=normal&mode=dis_kanal
@@ -2359,6 +2360,7 @@ export default function CnetmobilCmrFinalUltimate() {
           ]
         },
         { id: 'stok_rapor', label: 'Raporlama', visible: isAdmin && !isZumay }, // Yalnız yönetici: komple stok raporu (grade / yenileme uygunluğu / online durum)
+        { id: 'n11_yeni', label: 'N11 (Yeni)', visible: isAdmin && !isZumay }, // Yalnız yönetici: yeniden yazılan N11 modülü (1. parça: salt okunur ürün + IMEI listesi)
         { id: 'imei_list', label: 'Depo', visible: selectedBranch === 'VODAFONE KANALI' && !isZumay }
       ]
     }
@@ -2502,6 +2504,12 @@ export default function CnetmobilCmrFinalUltimate() {
         return (
           <svg className={common} fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+          </svg>
+        );
+      case 'n11_yeni':
+        return (
+          <svg className={common} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h10" />
           </svg>
         );
       case 'stok_rapor':
@@ -4534,6 +4542,7 @@ export default function CnetmobilCmrFinalUltimate() {
               appMode === 'hepsiburada' ||
               appMode === 'garantili' ||
               appMode === 'stok_rapor' ||
+              appMode === 'n11_yeni' ||
               appMode === 'paratika' ||
               appMode === 'ihale' ||
               appMode === 'tedarik') &&
@@ -4657,6 +4666,8 @@ export default function CnetmobilCmrFinalUltimate() {
             <Hepsiburada />
           ) : appMode === 'garantili' && step < 99 && isSuperAdminUser ? (
             <Garantili />
+          ) : appMode === 'n11_yeni' && step < 99 && isAdmin ? (
+            <N11Yeni />
           ) : appMode === 'stok_rapor' && step < 99 && isAdmin ? (
             <StokRapor />
           ) : appMode === 'paratika' && step < 99 && !isZumay ? (
