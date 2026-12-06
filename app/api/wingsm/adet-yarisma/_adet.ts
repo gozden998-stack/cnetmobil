@@ -253,12 +253,14 @@ export function adetSiralamasi(sayac: Sayac, hedefler: YarismaTarget[]): AdetKis
 export type AdetOdul = { rank: number; puan: number; winner: string | null; siralama: number | null; branchLabel: string | null; note: string | null };
 
 // Ödül dağılımı + mağaza kuralı: ilk 3'te en az 2, ilk 5'te en az 3 FARKLI mağaza.
-// Genel sıralama değişmez; kural bozuluyorsa, ilgili ödül sırasına sıralamadaki ilk uygun (yeni mağazadan) kişi alınır,
-// atlanan kişi bir alt ödüle kayar.
+// Kural bozuluyorsa ilgili sıraya, sıralamadaki ilk uygun (yeni mağazadan) kişi alınır, atlanan kişi bir alt sıraya kayar.
+// SIRALAMANIN KENDİSİ kaydırılır: standing yeniden dizilir ve siralama = ödül sırası olur (ilk 5 ödül sırasıyla gider);
+// yüzdeye göre özgün sıra kişinin notunda yazar.
 export function adetOdulleri(standing: AdetKisi[], puanlar: number[]): AdetOdul[] {
   const magaza = (kisi: AdetKisi) => normalizeName(kisi.branchLabel);
   const sirali = standing.filter((kisi) => kisi.siralama !== null).sort((a, b) => (a.siralama ?? 0) - (b.siralama ?? 0));
   const order = sirali.slice();
+  const ozgunSira = new Map<AdetKisi, number>(sirali.map((kisi) => [kisi, kisi.siralama as number]));
   const notlar = new Map<AdetKisi, string>();
 
   if (order.length >= 3 && new Set(order.slice(0, 3).map(magaza)).size < 2) {
@@ -269,7 +271,7 @@ export function adetOdulleri(standing: AdetKisi[], puanlar: number[]): AdetOdul[
       const [kisi] = order.splice(index, 1);
 
       order.splice(2, 0, kisi);
-      notlar.set(kisi, `Mağaza kuralı: ilk 3'te en az 2 farklı mağaza olmalı (genel sıralamada ${kisi.siralama}.).`);
+      notlar.set(kisi, `Mağaza kuralı: ilk 3'te en az 2 farklı mağaza olmalı (yüzdeye göre ${kisi.siralama}. sıradaydı).`);
     }
   }
 
@@ -281,7 +283,7 @@ export function adetOdulleri(standing: AdetKisi[], puanlar: number[]): AdetOdul[
       const [kisi] = order.splice(index, 1);
 
       order.splice(4, 0, kisi);
-      notlar.set(kisi, `Mağaza kuralı: ilk 5'te en az 3 farklı mağaza olmalı (genel sıralamada ${kisi.siralama}.).`);
+      notlar.set(kisi, `Mağaza kuralı: ilk 5'te en az 3 farklı mağaza olmalı (yüzdeye göre ${kisi.siralama}. sıradaydı).`);
     }
   }
 
@@ -290,13 +292,20 @@ export function adetOdulleri(standing: AdetKisi[], puanlar: number[]): AdetOdul[
     kisi.not = null;
   }
 
+  // Sıralamayı kaydır: yeni sıra = ödül sırası; kayan herkese (yukarı alınan ya da aşağı inen) not düşülür
+  order.forEach((kisi, index) => {
+    const ozgun = ozgunSira.get(kisi) ?? index + 1;
+
+    kisi.siralama = index + 1;
+    kisi.not = notlar.get(kisi) ?? (ozgun !== index + 1 ? `Mağaza kuralı nedeniyle kaydı (yüzdeye göre ${ozgun}. sıradaydı).` : null);
+  });
+
+  standing.sort((a, b) => (a.siralama === null && b.siralama === null ? 0 : a.siralama === null ? 1 : b.siralama === null ? -1 : a.siralama - b.siralama));
+
   return puanlar.map((puan, index) => {
     const kisi = order[index] ?? null;
 
-    if (kisi) {
-      kisi.odulPuani = puan;
-      kisi.not = notlar.get(kisi) ?? (kisi.siralama !== index + 1 ? `Genel sıralamada ${kisi.siralama}. (mağaza kuralı kaydırması)` : null);
-    }
+    if (kisi) kisi.odulPuani = puan;
 
     return { rank: index + 1, puan, winner: kisi?.saticiAdi ?? null, siralama: kisi?.siralama ?? null, branchLabel: kisi?.branchLabel ?? null, note: kisi ? kisi.not : null };
   });
@@ -367,7 +376,7 @@ export function adetMagazaGorunumu(sonuc: Record<string, any>) {
     prizes: sonuc.prizes,
     standing: standing
       .filter((kisi) => kisi.siralama !== null && kisi.siralama !== undefined)
-      .map((kisi) => ({ siralama: kisi.siralama, saticiAdi: kisi.saticiAdi, branchLabel: kisi.branchLabel, adet: kisi.adet, kirilim: kisi.kirilim, yuzde: kisi.yuzde, odulPuani: kisi.odulPuani })),
+      .map((kisi) => ({ siralama: kisi.siralama, saticiAdi: kisi.saticiAdi, branchLabel: kisi.branchLabel, adet: kisi.adet, kirilim: kisi.kirilim, yuzde: kisi.yuzde, odulPuani: kisi.odulPuani, not: kisi.not })),
   };
 }
 

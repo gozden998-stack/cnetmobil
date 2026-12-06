@@ -39,7 +39,10 @@ function Siralama({ standing, prizes, myBranch, tumu, setTumu, hedefGoster }: { 
             return (
               <tr key={`${kisi.saticiAdi}-${kisi.siralama}`} className={`text-[13px] text-slate-800 ${benim ? "bg-blue-50/60" : ""}`}>
                 <td className="px-3 py-2 font-black">{kisi.siralama}</td>
-                <td className="px-3 py-2 font-bold">{kisi.saticiAdi}</td>
+                <td className="px-3 py-2 font-bold">
+                  {kisi.saticiAdi}
+                  {kisi.not && <div className="text-[11px] font-semibold text-slate-400">{kisi.not}</div>}
+                </td>
                 <td className="px-3 py-2 font-semibold">{kisi.branchLabel}</td>
                 <td className="px-3 py-2 text-right font-semibold">{fmt(kisi.adet)}</td>
                 {hedefGoster && <td className="px-3 py-2 text-right font-semibold">{fmt(kisi.hedef)}</td>}
@@ -136,7 +139,7 @@ export default function AdetYarismasi({ kanal }: { kanal: Kanal }) {
           </div>
         </div>
         <div className="mt-2 text-[12px] font-semibold text-slate-500">
-          Sıralama, kişinin cihaz adedinin kendi hedefine oranına (%) göre yapılır; iadeler adetten düşer. İlk 3&apos;te en az 2, ilk 5&apos;te en az 3 farklı mağaza olmalıdır; kural bozulursa sıradaki farklı mağazadan kişi ödüle kayar. Ödül puanları Değer Puan&apos;a eklenmez, ayrıca gösterilir.
+          Sıralama, kişinin cihaz adedinin kendi hedefine oranına (%) göre yapılır; iadeler adetten düşer. İlk 3&apos;te en az 2, ilk 5&apos;te en az 3 farklı mağaza olmalıdır; kural bozulursa sıradaki farklı mağazadan kişi sıralamada yukarı alınır, atlanan kişi bir alt sıraya kayar (ilk 5 ödül sırasıyla gider). Ödül puanları Değer Puan&apos;a eklenmez, ayrıca gösterilir.
         </div>
         {config.onKosul && <div className="mt-2 rounded-lg bg-white/70 px-3 py-2 text-[12px] font-bold text-slate-700">Ön koşul: {config.onKosul}</div>}
       </div>
