@@ -11,7 +11,7 @@
 import type { Pool } from "pg";
 
 import { islemEkle, islemGuncelle, sonIslemdenBuyana } from "./anahtar";
-import { n11GorevSorgula, n11StokAdediGonder, n11YazmaAcik } from "./n11api";
+import { n11GorevSorgula, n11StokAdediGonder, n11UrunDurumuOku, n11YazmaAcik } from "./n11api";
 import { getN11UrunListe, type N11UrunSatir } from "./urunler";
 
 export type AdetPlani = {
@@ -62,6 +62,41 @@ export type AdetYazSonucu = { taskId: string | null; taskStatus: string; islemId
 
 const bekle = (ms: number) => new Promise((coz) => setTimeout(coz, ms));
 
+// Panelin N11 kopyasındaki adet + ürün/satış durumunu N11'in canlı değerine eşitler (yalnız N11'i OKUR, yalnız panel kopyasına yazar).
+// N11 canlı okunamazsa: adet > 0 ise "Out_Of_Stock" olan satış durumu "On_Sale" yapılır, adet 0 ise "Out_Of_Stock" yapılır.
+// Döner: kopya değişti mi.
+export async function urunDurumunuYenile(pool: Pool, urunId: string, stokKodu: string, beklenenAdet: number | null): Promise<boolean> {
+  const canli = await n11UrunDurumuOku(stokKodu);
+  let adet: number;
+  let satis: string | null = null;
+  let durum: string | null = null;
+
+  if (canli && (beklenenAdet === null || canli.quantity === beklenenAdet)) {
+    adet = canli.quantity;
+    satis = canli.saleStatus || null;
+    durum = canli.status || null;
+  } else if (beklenenAdet !== null) {
+    adet = beklenenAdet;
+    satis = beklenenAdet > 0 ? "On_Sale" : "Out_Of_Stock";
+  } else if (canli) {
+    adet = canli.quantity;
+    satis = canli.saleStatus || null;
+    durum = canli.status || null;
+  } else {
+    return false;
+  }
+
+  const sonuc = await pool.query(
+    `UPDATE public.online_listings
+     SET quantity = $3, sale_status = COALESCE($4, sale_status), product_status = COALESCE($5, product_status)
+     WHERE channel = 'N11' AND external_product_id = $1 AND external_stock_code = $2
+       AND (quantity IS DISTINCT FROM $3 OR sale_status IS DISTINCT FROM COALESCE($4, sale_status) OR product_status IS DISTINCT FROM COALESCE($5, product_status))`,
+    [urunId, stokKodu, adet, satis, durum]
+  );
+
+  return (sonuc.rowCount ?? 0) > 0;
+}
+
 // N11 görevi işlenene kadar kısa süre (en çok ~12 sn) bekler. Görev BAŞARILI olursa panel kopyasındaki adet hemen güncellenir
 // (bir sonraki toplu N11 çekimi zaten aynı değeri yazar). Reddedilirse hata döner, kopyaya dokunulmaz.
 async function gorevSonucunuBekle(pool: Pool, islemId: string, taskId: string, urunId: string, stokKodu: string, hedef: number): Promise<boolean> {
@@ -80,7 +115,8 @@ async function gorevSonucunuBekle(pool: Pool, islemId: string, taskId: string, u
     const durum = satir?.durum ?? "";
 
     if (durum === "SUCCESS") {
-      await pool.query(`UPDATE public.online_listings SET quantity = $3 WHERE channel = 'N11' AND external_product_id = $1 AND external_stock_code = $2`, [urunId, stokKodu, hedef]);
+      // Adet + satış durumu birlikte güncellenir (stok 0'dan yukarı çıkınca N11 ürünü yeniden satışa açar)
+      await urunDurumunuYenile(pool, urunId, stokKodu, hedef).catch((error) => console.error("N11_YENI_DURUM_YENILE_ERROR:", error));
       await islemGuncelle(pool, islemId, "UYGULANDI", taskId, null);
 
       return true;

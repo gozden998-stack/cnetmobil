@@ -11,7 +11,7 @@ import { NextRequest } from "next/server";
 import { getPool, json, requireAdminSession } from "@/app/api/wingsm/score-rules/_shared";
 import { mevcutlariDevral, sonIslemler } from "@/app/lib/n11-yeni/anahtar";
 import { getN11DevralAdaylari, getN11UrunDetay, getN11UrunListe } from "@/app/lib/n11-yeni/urunler";
-import { planla } from "@/app/lib/n11-yeni/yaz";
+import { planla, urunDurumunuYenile } from "@/app/lib/n11-yeni/yaz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +27,16 @@ export async function GET(request: NextRequest) {
     const urunId = request.nextUrl.searchParams.get("urun");
 
     if (urunId) {
-      const detay = await getN11UrunDetay(pool, urunId);
+      let detay = await getN11UrunDetay(pool, urunId);
+
+      // Kopyada adet > 0 ama satış durumu "Out_Of_Stock" kalmışsa (adet N11'de yükseltilmiş, kopya geri kalmış) canlı durum okunup düzeltilir
+      if (detay && !detay.urun.acik && detay.urun.n11Adet > 0 && /out_of_stock|sale_closed/i.test(detay.urun.satisDurumu) && detay.urun.stokKodu) {
+        try {
+          if (await urunDurumunuYenile(pool, urunId, detay.urun.stokKodu, null)) detay = await getN11UrunDetay(pool, urunId);
+        } catch (yenileHatasi) {
+          console.error("N11_YENI_DURUM_YENILE_ERROR:", yenileHatasi);
+        }
+      }
 
       if (!detay) return json({ success: false, error: "Bu N11 ürünü bulunamadı." }, 200);
 
@@ -48,6 +57,19 @@ export async function GET(request: NextRequest) {
         if (devir.urun > 0) liste = await getN11UrunListe(pool);
       } catch (devirHatasi) {
         console.error("N11_YENI_OTOMATIK_DEVIR_ERROR:", devirHatasi);
+      }
+    }
+
+    // Adet > 0 ama kopyada "stok yok" görünen ürünler (bayat kopya): canlı durum okunur, en çok 8 ürün
+    const bayatlar = liste.urunler.filter((urun) => !urun.acik && urun.n11Adet > 0 && urun.stokKodu && /out_of_stock/i.test(urun.satisDurumu)).slice(0, 8);
+
+    if (bayatlar.length > 0) {
+      try {
+        const sonuclar = await Promise.all(bayatlar.map((urun) => urunDurumunuYenile(pool, urun.urunId, urun.stokKodu, null).catch(() => false)));
+
+        if (sonuclar.some(Boolean)) liste = await getN11UrunListe(pool);
+      } catch (yenileHatasi) {
+        console.error("N11_YENI_DURUM_YENILE_ERROR:", yenileHatasi);
       }
     }
 

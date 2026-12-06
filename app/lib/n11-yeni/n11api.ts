@@ -341,3 +341,41 @@ export async function n11GorevSorgula(taskId: string): Promise<N11GorevDetayi> {
     clearTimeout(timeout);
   }
 }
+
+// ------------------------------------------------------------------
+// TEK ÜRÜN DURUMU (N11 REST, yalnız OKUR): stok koduna göre canlı adet + ürün/satış durumu
+// ------------------------------------------------------------------
+
+export type N11UrunDurumu = { status: string; saleStatus: string; quantity: number };
+
+export async function n11UrunDurumuOku(stockCode: string): Promise<N11UrunDurumu | null> {
+  if (!stockCode.trim()) return null;
+
+  const { appKey, appSecret } = kimlik();
+  const url = new URL("https://api.n11.com/ms/product-query");
+
+  url.searchParams.set("stockCode", stockCode);
+  url.searchParams.set("page", "0");
+  url.searchParams.set("size", "20");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+
+  try {
+    const response = await fetch(url.toString(), { method: "GET", cache: "no-store", headers: { appkey: appKey, appsecret: appSecret, Accept: "application/json" }, signal: controller.signal });
+
+    if (!response.ok) return null;
+
+    const payload: any = await response.json().catch(() => null);
+    const icerik: any[] = Array.isArray(payload?.content) ? payload.content : [];
+    const urun = icerik.find((item) => String(item?.stockCode || "").trim() === stockCode);
+
+    if (!urun) return null;
+
+    return { status: String(urun.status || "").trim(), saleStatus: String(urun.saleStatus || "").trim(), quantity: Math.max(0, Math.floor(Number(urun.quantity) || 0)) };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
