@@ -34,7 +34,7 @@ export function planla(urun: N11UrunSatir | undefined): AdetPlani | null {
   let sebep: string | null = null;
 
   if (!urun.devralindi) sebep = "Ürün henüz devralınmadı.";
-  else if (!urun.acik) sebep = "Ürün N11'de satışta değil.";
+  else if (!urun.acik && !(urun.n11Adet === 0 && urun.urunDurumu.toUpperCase() === "ACTIVE" && urun.hedef > 0)) sebep = `Ürün N11'de satışta değil (ürün: ${urun.urunDurumu || "-"}, satış: ${urun.satisDurumu || "-"}, senkron: ${urun.syncDurumu || "-"}).`;
   else if (!urun.stokKodu) sebep = "Ürünün stok kodu yok.";
   else if (fark === 0) sebep = "N11 adedi zaten olması gereken adetle aynı.";
   else if (urun.hedef > 1000) sebep = "Hedef adet 1000'i aşamaz.";
