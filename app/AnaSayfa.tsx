@@ -2,10 +2,6 @@ import { parseNotificationPrice } from './lib/notificationPrice';
 import SirketDegerPuanOzeti from './components/screens/SirketDegerPuanOzeti';
 import VodafoneDegerPuanOzeti from './components/screens/VodafoneDegerPuanOzeti';
 import PersonelGidisatEkrani from './components/screens/PersonelGidisatEkrani';
-import SampiyonlarLigiSonuc from './components/screens/SampiyonlarLigiSonuc';
-import SampiyonlarLigiMudur from './components/screens/SampiyonlarLigiMudur';
-import VodafoneYarisma from './components/screens/VodafoneYarisma';
-import VodafoneMudur from './components/screens/VodafoneMudur';
 import React, { useEffect, useRef, useState } from 'react';
 
 
@@ -335,8 +331,7 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
     // --- KONTROLLER ---
     const [activeModal, setActiveModal] = useState<'tahmin' | 'departman' | 'personel_detay' | 'hedefler' | 'izinler' | null>(null);
     const [activeDrawer, setActiveDrawer] = useState<'personel' | 'magaza' | null>(null);
-    const [anaTab, setAnaTab] = useState<'degerpuan' | 'gidisat' | 'yarisma' | 'mudur'>('degerpuan');
-    const [vdfTab, setVdfTab] = useState<'degerpuan' | 'yarisma' | 'mudur'>('degerpuan');
+    const [anaTab, setAnaTab] = useState<'degerpuan' | 'gidisat'>('degerpuan');
     const [selectedPersonel, setSelectedPersonel] = useState<any>(null);
 
 
@@ -1636,36 +1631,7 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
                 {isVodafone && (
                 <section className="mb-4">
                     <div className="overflow-hidden rounded-[22px] border border-slate-200/80 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.045)]">
-                        <div className="flex gap-1 overflow-x-auto border-b border-slate-100 px-3 pt-2">
-                            {[
-                                { id: 'degerpuan', label: 'Değer Puanı' },
-                                { id: 'yarisma', label: '🏆 Şampiyonlar Ligi' },
-                                { id: 'mudur', label: '🏆 Şampiyonlar Ligi Mağaza Müdürleri' },
-                            ].map((item) => (
-                                <button
-                                    key={item.id}
-                                    type="button"
-                                    onClick={() => setVdfTab(item.id as 'degerpuan' | 'yarisma' | 'mudur')}
-                                    className={`-mb-px border-b-[3px] px-4 py-3 text-[12px] font-black uppercase tracking-wide transition ${
-                                        vdfTab === item.id
-                                            ? 'border-blue-600 text-blue-700'
-                                            : 'border-transparent text-slate-400 hover:text-slate-600'
-                                    }`}
-                                >
-                                    {item.label}
-                                </button>
-                            ))}
-                        </div>
-
-                        {vdfTab === 'mudur' ? (
-                            <div className="p-3 sm:p-4">
-                                <VodafoneMudur />
-                            </div>
-                        ) : vdfTab === 'yarisma' ? (
-                            <div className="p-3 sm:p-4">
-                                <VodafoneYarisma />
-                            </div>
-                        ) : (
+                        {(
                             <>
                                 <div className="border-b border-slate-100 px-5 py-4">
                                     <h2 className="text-lg font-black tracking-tight text-[#102A56]">Şirket Değer Puan</h2>
@@ -1694,13 +1660,11 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
                             {[
                                 { id: 'degerpuan', label: 'Değer Puanı' },
                                 { id: 'gidisat', label: 'Personel Gidişatı' },
-                                { id: 'yarisma', label: '🏆 Şampiyonlar Ligi' },
-                                { id: 'mudur', label: '🏆 Şampiyonlar Ligi Mağaza Müdürleri' },
                             ].map((item) => (
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => setAnaTab(item.id as 'degerpuan' | 'gidisat' | 'yarisma' | 'mudur')}
+                                    onClick={() => setAnaTab(item.id as 'degerpuan' | 'gidisat')}
                                     className={`-mb-px border-b-[3px] px-4 py-3 text-[12px] font-black uppercase tracking-wide transition ${
                                         anaTab === item.id
                                             ? 'border-blue-600 text-blue-700'
@@ -1712,21 +1676,11 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
                             ))}
                         </div>
 
-                        {anaTab === 'mudur' ? (
-                            <div className="p-3 sm:p-4">
-                                {/* Şampiyonlar Ligi Mağaza Müdürleri: sekme herkeste açık, sıralama için şifre gerekir (sunucu doğrular). */}
-                                <SampiyonlarLigiMudur />
-                            </div>
-                        ) : anaTab === 'gidisat' ? (
+                        {anaTab === 'gidisat' ? (
                             <div className="p-3 sm:p-4">
                                 {/* Personel Gidişatı (WingSM, her gün 12:00'da yayınlanan rapor): CMR mağazaları kendi
                                     personelini, yönetici hepsini görür (mağaza filtresi sunucuda uygulanır). */}
                                 <PersonelGidisatEkrani yonetici={Boolean(isAdmin)} />
-                            </div>
-                        ) : anaTab === 'yarisma' ? (
-                            <div className="p-3 sm:p-4">
-                                {/* CMR Şampiyonlar Ligi: tüm CMR mağazaları herkesin sıralamasını görür (sade görünüm, sunucuda süzülür). */}
-                                <SampiyonlarLigiSonuc />
                             </div>
                         ) : (
 <div className="">
