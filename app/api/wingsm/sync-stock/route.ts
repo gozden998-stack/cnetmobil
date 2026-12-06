@@ -4216,6 +4216,7 @@ async function farkRaporu() {
   const SAYILAN = ["AVAILABLE", "REQUESTED", "TRANSFER_WAITING"];
 
   const subeler: Record<string, any> = {};
+  const supheli = new Set<string>();
 
   for (const sube of snapshot.successfulBranches) {
     const adaylar = snapshot.candidates.filter((aday) => aday.branchCode === sube);
@@ -4241,6 +4242,8 @@ async function farkRaporu() {
       }
     }
 
+    for (const kayit of [...durum_farkli, ...sube_farkli]) supheli.add(String(kayit.imei));
+
     // Panelde bu magazada sayilan ama WingSM canli okumasinda olmayanlar
     const wingSet = new Set(adaylar.map((aday) => aday.imei));
     const dbSube = await pool.query(
@@ -4256,11 +4259,63 @@ async function farkRaporu() {
       imeisizAdet: ham.rawQuantitySum - adaylar.length,
       panelSayilan: dbSube.rows.length,
       sayim: { dbdeYok: dbde_yok.length, durumFarkli: durum_farkli.length, subeFarkli: sube_farkli.length, wingsmdeYok: wingsmde_yok.length },
-      ornek: { dbdeYok: dbde_yok.slice(0, 25), durumFarkli: durum_farkli.slice(0, 25), subeFarkli: sube_farkli.slice(0, 25), wingsmdeYok: wingsmde_yok.slice(0, 25) },
+      ornek: { dbdeYok: dbde_yok.slice(0, 5), durumFarkli: durum_farkli.slice(0, 3), subeFarkli: sube_farkli.slice(0, 3), wingsmdeYok: wingsmde_yok.slice(0, 5) },
     };
   }
 
+  // Supheli cihazlar (panelde SOLD, WingSM stokta): WingSM satis listesinden son 120 gunun satis + iade hareketleri
+  const supheliListe = Array.from(supheli);
+  const hareketler = new Map<string, { tarih: string; iade: boolean; depo: string; tur: string; tutar: unknown; fatura: boolean }[]>();
+  const listeHatalari: string[] = [];
+
+  for (const depo of Object.values(WINGSM_DEPOT_MAP)) {
+    for (const tur of [undefined, "temlik" as const, "aktivasyon" as const]) {
+      try {
+        const payload = await getWingSMSalesList({ sirket: String(depo), startDate: new Date(Date.now() - 120 * 24 * 60 * 60 * 1000), endDate: new Date(), saleType: tur });
+
+        for (const satir of extractWingSMMovementRows(payload)) {
+          const duz = JSON.stringify(satir);
+
+          for (const imei of supheliListe) {
+            if (!duz.includes(imei)) continue;
+
+            const liste = hareketler.get(imei) ?? [];
+
+            liste.push({ tarih: String(satir?.Yil) + "-" + String(satir?.Ay).padStart(2, "0") + "-" + String(satir?.Gun).padStart(2, "0"), iade: Boolean(satir?.isIade), depo: String(depo), tur: tur ?? "normal", tutar: satir?.TutarI, fatura: Boolean(satir?.FaturaNo) });
+            hareketler.set(imei, liste);
+          }
+        }
+      } catch (error) {
+        listeHatalari.push(String(depo) + "/" + (tur ?? "normal") + ": " + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+  }
+
+  const siniflar: Record<string, any[]> = { IADE_SONRA: [], SATIS_IADE_YOK: [], KAYIT_BULUNAMADI: [] };
+
+  for (const imei of supheliListe) {
+    const liste = (hareketler.get(imei) ?? []).slice().sort((a, b) => a.tarih.localeCompare(b.tarih));
+    const satislar = liste.filter((hareket) => !hareket.iade);
+    const iadeler = liste.filter((hareket) => hareket.iade);
+    const sonSatis = satislar.length ? satislar[satislar.length - 1].tarih : "";
+    const sonIade = iadeler.length ? iadeler[iadeler.length - 1].tarih : "";
+    const dbKayit = dbHarita.get(imei);
+    const bilgi = { imei, dbSube: dbKayit?.current_branch_code, sonSatis, sonIade, hareketler: liste.slice(-4) };
+
+    if (sonIade && sonIade >= sonSatis) siniflar.IADE_SONRA.push(bilgi);
+    else if (sonSatis) siniflar.SATIS_IADE_YOK.push(bilgi);
+    else siniflar.KAYIT_BULUNAMADI.push(bilgi);
+  }
+
+  const satisAnalizi = {
+    supheliSayisi: supheliListe.length,
+    ozet: { iadeSonra: siniflar.IADE_SONRA.length, satisIadeYok: siniflar.SATIS_IADE_YOK.length, kayitBulunamadi: siniflar.KAYIT_BULUNAMADI.length },
+    listeHatalari,
+    ornek: { iadeSonra: siniflar.IADE_SONRA.slice(0, 60), satisIadeYok: siniflar.SATIS_IADE_YOK.slice(0, 12), kayitBulunamadi: siniflar.KAYIT_BULUNAMADI.slice(0, 40) },
+  };
+
   return {
+    satisAnalizi,
     basarili: snapshot.successfulBranches,
     okumaHatalari: snapshot.stockReadErrors,
     urunDetayHatasi: snapshot.detailErrors.length,
