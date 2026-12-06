@@ -4195,6 +4195,83 @@ async function syncSnapshotToDatabase(
 // GET - PREVIEW
 // ======================================================
 
+// ======================================================
+// FARK RAPORU (SALT OKUNUR): WingSM canli sayim ile panel IMEI IMEI karsilastirilir
+// GET /api/wingsm/sync-stock?fark=1  (Super Admin). WingSM'e ve veritabanina YAZMAZ.
+// ======================================================
+
+async function farkRaporu() {
+  const snapshot = await buildWingSMSnapshot();
+  const pool = getPool();
+  const imeiler = snapshot.candidates.map((aday) => aday.imei);
+
+  const dbSonuc = await pool.query(
+    `SELECT DISTINCT ON (imei) imei, status, wing_status, current_branch_code
+     FROM public.stock_devices
+     WHERE imei = ANY($1::text[])
+     ORDER BY imei, (wing_status = 'IN_STOCK' AND status IN ('AVAILABLE', 'REQUESTED', 'TRANSFER_WAITING')) DESC, id DESC`,
+    [imeiler]
+  );
+  const dbHarita = new Map<string, any>(dbSonuc.rows.map((row: any) => [String(row.imei), row]));
+  const SAYILAN = ["AVAILABLE", "REQUESTED", "TRANSFER_WAITING"];
+
+  const subeler: Record<string, any> = {};
+
+  for (const sube of snapshot.successfulBranches) {
+    const adaylar = snapshot.candidates.filter((aday) => aday.branchCode === sube);
+    const dbde_yok: any[] = [];
+    const durum_farkli: any[] = [];
+    const sube_farkli: any[] = [];
+
+    for (const aday of adaylar) {
+      const kayit = dbHarita.get(aday.imei);
+
+      if (!kayit) {
+        dbde_yok.push({ imei: aday.imei, urun: aday.productName });
+        continue;
+      }
+
+      if (String(kayit.current_branch_code) !== String(sube)) {
+        sube_farkli.push({ imei: aday.imei, urun: aday.productName, dbSube: kayit.current_branch_code, dbDurum: kayit.status, dbWing: kayit.wing_status });
+        continue;
+      }
+
+      if (!SAYILAN.includes(String(kayit.status)) || String(kayit.wing_status) !== "IN_STOCK") {
+        durum_farkli.push({ imei: aday.imei, urun: aday.productName, dbDurum: kayit.status, dbWing: kayit.wing_status });
+      }
+    }
+
+    // Panelde bu magazada sayilan ama WingSM canli okumasinda olmayanlar
+    const wingSet = new Set(adaylar.map((aday) => aday.imei));
+    const dbSube = await pool.query(
+      `SELECT imei, status, wing_status FROM public.stock_devices WHERE current_branch_code = $1 AND status IN ('AVAILABLE', 'REQUESTED', 'TRANSFER_WAITING') AND wing_status = 'IN_STOCK'`,
+      [sube]
+    );
+    const wingsmde_yok = dbSube.rows.filter((row: any) => !wingSet.has(String(row.imei))).map((row: any) => ({ imei: row.imei, dbDurum: row.status }));
+    const ham = snapshot.rawDepotDiagnostics[sube] ?? { rawRowCount: 0, rawQuantitySum: 0 };
+
+    subeler[sube] = {
+      wingsmHamAdet: ham.rawQuantitySum,
+      wingsmImeiSayisi: adaylar.length,
+      imeisizAdet: ham.rawQuantitySum - adaylar.length,
+      panelSayilan: dbSube.rows.length,
+      sayim: { dbdeYok: dbde_yok.length, durumFarkli: durum_farkli.length, subeFarkli: sube_farkli.length, wingsmdeYok: wingsmde_yok.length },
+      ornek: { dbdeYok: dbde_yok.slice(0, 25), durumFarkli: durum_farkli.slice(0, 25), subeFarkli: sube_farkli.slice(0, 25), wingsmdeYok: wingsmde_yok.slice(0, 25) },
+    };
+  }
+
+  return {
+    basarili: snapshot.successfulBranches,
+    okumaHatalari: snapshot.stockReadErrors,
+    urunDetayHatasi: snapshot.detailErrors.length,
+    miktarUyusmazligi: snapshot.mismatches.slice(0, 40),
+    gecersizImeiOrnekleri: snapshot.invalidImeiSamples.slice(0, 30),
+    cakisanSeriler: snapshot.serialConflicts.slice(0, 20),
+    guvensizUrunKodu: snapshot.unsafeProductCodes.slice(0, 30),
+    subeler,
+  };
+}
+
 export async function GET(
   request:
     NextRequest
@@ -4216,6 +4293,10 @@ export async function GET(
         },
         403
       );
+    }
+
+    if (request.nextUrl.searchParams.get("fark") === "1") {
+      return json({ success: true, mode: "FARK_RAPORU", wingSMWrite: false, postgresWrite: false, ...(await farkRaporu()) });
     }
 
     const snapshot =
