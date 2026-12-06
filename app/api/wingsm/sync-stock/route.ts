@@ -4263,15 +4263,29 @@ async function farkRaporu() {
     };
   }
 
-  // Supheli cihazlar (panelde SOLD, WingSM stokta): WingSM satis listesinden son 120 gunun satis + iade hareketleri
+  // Supheli cihazlar (panelde SOLD, WingSM stokta): WingSM satis listesinden son 120 gunun satis + iade hareketleri.
+  // Buyuk depolar (001, 003) tek 120 gunluk sorguda zaman asimina dusuyordu: normal satislar 15 gunluk dilimlerle,
+  // her dilim bir kez yeniden denenerek cekilir. Ayni hareket birden cok listede gelirse bir kez sayilir.
   const supheliListe = Array.from(supheli);
-  const hareketler = new Map<string, { tarih: string; iade: boolean; depo: string; tur: string; tutar: unknown; fatura: boolean }[]>();
+  type Hareket = { tarih: string; iade: boolean; depo: string; tur: string; tutar: unknown; fatura: boolean };
+  const hareketler = new Map<string, Hareket[]>();
+  const gorulen = new Set<string>();
   const listeHatalari: string[] = [];
+  const GUN_MS = 24 * 60 * 60 * 1000;
+  const bitis = Date.now();
+  const gorevler: { depo: string; tur: "temlik" | "aktivasyon" | undefined; bas: number; son: number }[] = [];
 
   for (const depo of Object.values(WINGSM_DEPOT_MAP)) {
-    for (const tur of [undefined, "temlik" as const, "aktivasyon" as const]) {
+    for (let bas = bitis - 120 * GUN_MS; bas < bitis; bas += 15 * GUN_MS) gorevler.push({ depo: String(depo), tur: undefined, bas, son: Math.min(bas + 15 * GUN_MS, bitis) });
+
+    gorevler.push({ depo: String(depo), tur: "temlik", bas: bitis - 120 * GUN_MS, son: bitis });
+    gorevler.push({ depo: String(depo), tur: "aktivasyon", bas: bitis - 120 * GUN_MS, son: bitis });
+  }
+
+  await mapLimit(gorevler, 8, async (gorev) => {
+    for (let deneme = 0; deneme < 2; deneme += 1) {
       try {
-        const payload = await getWingSMSalesList({ sirket: String(depo), startDate: new Date(Date.now() - 120 * 24 * 60 * 60 * 1000), endDate: new Date(), saleType: tur });
+        const payload = await getWingSMSalesList({ sirket: gorev.depo, startDate: new Date(gorev.bas), endDate: new Date(gorev.son), saleType: gorev.tur });
 
         for (const satir of extractWingSMMovementRows(payload)) {
           const duz = JSON.stringify(satir);
@@ -4279,18 +4293,28 @@ async function farkRaporu() {
           for (const imei of supheliListe) {
             if (!duz.includes(imei)) continue;
 
+            const iade = Boolean(satir?.isIade);
+            const anahtar = [imei, satir?.RefNo ?? "", satir?.SteId ?? "", satir?.Yil, satir?.Ay, satir?.Gun, satir?.TutarI, iade].join("|");
+
+            if (gorulen.has(anahtar)) continue;
+
+            gorulen.add(anahtar);
+
             const liste = hareketler.get(imei) ?? [];
 
-            liste.push({ tarih: String(satir?.Yil) + "-" + String(satir?.Ay).padStart(2, "0") + "-" + String(satir?.Gun).padStart(2, "0"), iade: Boolean(satir?.isIade), depo: String(depo), tur: tur ?? "normal", tutar: satir?.TutarI, fatura: Boolean(satir?.FaturaNo) });
+            liste.push({ tarih: String(satir?.Yil) + "-" + String(satir?.Ay).padStart(2, "0") + "-" + String(satir?.Gun).padStart(2, "0"), iade, depo: gorev.depo, tur: gorev.tur ?? "normal", tutar: satir?.TutarI, fatura: Boolean(satir?.FaturaNo) });
             hareketler.set(imei, liste);
           }
         }
+
+        return;
       } catch (error) {
-        listeHatalari.push(String(depo) + "/" + (tur ?? "normal") + ": " + (error instanceof Error ? error.message : String(error)));
+        if (deneme === 1) listeHatalari.push(gorev.depo + "/" + (gorev.tur ?? "normal") + " " + new Date(gorev.bas).toISOString().slice(0, 10) + ": " + (error instanceof Error ? error.message : String(error)));
       }
     }
-  }
+  });
 
+  // Net durum: satis adedi - iade adedi. Net <= 0 ise cihaz iade ile stoga donmus; net > 0 ise hala satilmis.
   const siniflar: Record<string, any[]> = { IADE_SONRA: [], SATIS_IADE_YOK: [], KAYIT_BULUNAMADI: [] };
 
   for (const imei of supheliListe) {
@@ -4300,10 +4324,10 @@ async function farkRaporu() {
     const sonSatis = satislar.length ? satislar[satislar.length - 1].tarih : "";
     const sonIade = iadeler.length ? iadeler[iadeler.length - 1].tarih : "";
     const dbKayit = dbHarita.get(imei);
-    const bilgi = { imei, dbSube: dbKayit?.current_branch_code, sonSatis, sonIade, hareketler: liste.slice(-4) };
+    const bilgi = { imei, dbSube: dbKayit?.current_branch_code, satisAdedi: satislar.length, iadeAdedi: iadeler.length, sonSatis, sonIade, hareketler: liste.slice(-4) };
 
-    if (sonIade && sonIade >= sonSatis) siniflar.IADE_SONRA.push(bilgi);
-    else if (sonSatis) siniflar.SATIS_IADE_YOK.push(bilgi);
+    if (iadeler.length > 0 && satislar.length - iadeler.length <= 0) siniflar.IADE_SONRA.push(bilgi);
+    else if (satislar.length > 0) siniflar.SATIS_IADE_YOK.push(bilgi);
     else siniflar.KAYIT_BULUNAMADI.push(bilgi);
   }
 
@@ -4311,7 +4335,7 @@ async function farkRaporu() {
     supheliSayisi: supheliListe.length,
     ozet: { iadeSonra: siniflar.IADE_SONRA.length, satisIadeYok: siniflar.SATIS_IADE_YOK.length, kayitBulunamadi: siniflar.KAYIT_BULUNAMADI.length },
     listeHatalari,
-    ornek: { iadeSonra: siniflar.IADE_SONRA.slice(0, 60), satisIadeYok: siniflar.SATIS_IADE_YOK.slice(0, 12), kayitBulunamadi: siniflar.KAYIT_BULUNAMADI.slice(0, 40) },
+    ornek: { iadeSonra: siniflar.IADE_SONRA.slice(0, 60).map((x) => ({ imei: x.imei, dbSube: x.dbSube, satis: x.satisAdedi, iade: x.iadeAdedi, sonSatis: x.sonSatis, sonIade: x.sonIade })), satisIadeYok: siniflar.SATIS_IADE_YOK.slice(0, 6).map((x) => ({ imei: x.imei, dbSube: x.dbSube, satis: x.satisAdedi, iade: x.iadeAdedi, sonSatis: x.sonSatis })), kayitBulunamadi: siniflar.KAYIT_BULUNAMADI.slice(0, 40).map((x) => x.imei) },
   };
 
   return {
