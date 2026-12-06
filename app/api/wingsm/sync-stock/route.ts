@@ -4196,79 +4196,17 @@ async function syncSnapshotToDatabase(
 // ======================================================
 
 // ======================================================
-// FARK RAPORU (SALT OKUNUR): WingSM canli sayim ile panel IMEI IMEI karsilastirilir
-// GET /api/wingsm/sync-stock?fark=1  (Super Admin). WingSM'e ve veritabanina YAZMAZ.
+// SATIS / IADE ANALIZI (SALT OKUNUR)
+//
+// Panelde SOLD olup WingSM stokunda gorunen cihazlar icin WingSM satis listelerinden (6 depo; normal satislar
+// 15 gunluk dilimlerle, temlik + aktivasyon tek sorguyla) satis ve iade hareketleri cekilir. Ayni hareket birden
+// cok listede gelirse bir kez sayilir. Zaman asimi olan dilim bir kez yeniden denenir.
 // ======================================================
 
-async function farkRaporu() {
-  const snapshot = await buildWingSMSnapshot();
-  const pool = getPool();
-  const imeiler = snapshot.candidates.map((aday) => aday.imei);
+type SatisHareketi = { tarih: string; iade: boolean; depo: string; tur: string; tutar: unknown; fatura: boolean };
 
-  const dbSonuc = await pool.query(
-    `SELECT DISTINCT ON (imei) imei, status, wing_status, current_branch_code
-     FROM public.stock_devices
-     WHERE imei = ANY($1::text[])
-     ORDER BY imei, (wing_status = 'IN_STOCK' AND status IN ('AVAILABLE', 'REQUESTED', 'TRANSFER_WAITING')) DESC, id DESC`,
-    [imeiler]
-  );
-  const dbHarita = new Map<string, any>(dbSonuc.rows.map((row: any) => [String(row.imei), row]));
-  const SAYILAN = ["AVAILABLE", "REQUESTED", "TRANSFER_WAITING"];
-
-  const subeler: Record<string, any> = {};
-  const supheli = new Set<string>();
-
-  for (const sube of snapshot.successfulBranches) {
-    const adaylar = snapshot.candidates.filter((aday) => aday.branchCode === sube);
-    const dbde_yok: any[] = [];
-    const durum_farkli: any[] = [];
-    const sube_farkli: any[] = [];
-
-    for (const aday of adaylar) {
-      const kayit = dbHarita.get(aday.imei);
-
-      if (!kayit) {
-        dbde_yok.push({ imei: aday.imei, urun: aday.productName });
-        continue;
-      }
-
-      if (String(kayit.current_branch_code) !== String(sube)) {
-        sube_farkli.push({ imei: aday.imei, urun: aday.productName, dbSube: kayit.current_branch_code, dbDurum: kayit.status, dbWing: kayit.wing_status });
-        continue;
-      }
-
-      if (!SAYILAN.includes(String(kayit.status)) || String(kayit.wing_status) !== "IN_STOCK") {
-        durum_farkli.push({ imei: aday.imei, urun: aday.productName, dbDurum: kayit.status, dbWing: kayit.wing_status });
-      }
-    }
-
-    for (const kayit of [...durum_farkli, ...sube_farkli]) supheli.add(String(kayit.imei));
-
-    // Panelde bu magazada sayilan ama WingSM canli okumasinda olmayanlar
-    const wingSet = new Set(adaylar.map((aday) => aday.imei));
-    const dbSube = await pool.query(
-      `SELECT imei, status, wing_status FROM public.stock_devices WHERE current_branch_code = $1 AND status IN ('AVAILABLE', 'REQUESTED', 'TRANSFER_WAITING') AND wing_status = 'IN_STOCK'`,
-      [sube]
-    );
-    const wingsmde_yok = dbSube.rows.filter((row: any) => !wingSet.has(String(row.imei))).map((row: any) => ({ imei: row.imei, dbDurum: row.status }));
-    const ham = snapshot.rawDepotDiagnostics[sube] ?? { rawRowCount: 0, rawQuantitySum: 0 };
-
-    subeler[sube] = {
-      wingsmHamAdet: ham.rawQuantitySum,
-      wingsmImeiSayisi: adaylar.length,
-      imeisizAdet: ham.rawQuantitySum - adaylar.length,
-      panelSayilan: dbSube.rows.length,
-      sayim: { dbdeYok: dbde_yok.length, durumFarkli: durum_farkli.length, subeFarkli: sube_farkli.length, wingsmdeYok: wingsmde_yok.length },
-      ornek: { dbdeYok: dbde_yok.slice(0, 5), durumFarkli: durum_farkli.slice(0, 3), subeFarkli: sube_farkli.slice(0, 3), wingsmdeYok: wingsmde_yok.slice(0, 5) },
-    };
-  }
-
-  // Supheli cihazlar (panelde SOLD, WingSM stokta): WingSM satis listesinden son 120 gunun satis + iade hareketleri.
-  // Buyuk depolar (001, 003) tek 120 gunluk sorguda zaman asimina dusuyordu: normal satislar 15 gunluk dilimlerle,
-  // her dilim bir kez yeniden denenerek cekilir. Ayni hareket birden cok listede gelirse bir kez sayilir.
-  const supheliListe = Array.from(supheli);
-  type Hareket = { tarih: string; iade: boolean; depo: string; tur: string; tutar: unknown; fatura: boolean };
-  const hareketler = new Map<string, Hareket[]>();
+async function satisIadeHareketleri(imeiler: string[], gunSayisi: number) {
+  const hareketler = new Map<string, SatisHareketi[]>();
   const gorulen = new Set<string>();
   const listeHatalari: string[] = [];
   const GUN_MS = 24 * 60 * 60 * 1000;
@@ -4276,10 +4214,10 @@ async function farkRaporu() {
   const gorevler: { depo: string; tur: "temlik" | "aktivasyon" | undefined; bas: number; son: number }[] = [];
 
   for (const depo of Object.values(WINGSM_DEPOT_MAP)) {
-    for (let bas = bitis - 120 * GUN_MS; bas < bitis; bas += 15 * GUN_MS) gorevler.push({ depo: String(depo), tur: undefined, bas, son: Math.min(bas + 15 * GUN_MS, bitis) });
+    for (let bas = bitis - gunSayisi * GUN_MS; bas < bitis; bas += 15 * GUN_MS) gorevler.push({ depo: String(depo), tur: undefined, bas, son: Math.min(bas + 15 * GUN_MS, bitis) });
 
-    gorevler.push({ depo: String(depo), tur: "temlik", bas: bitis - 120 * GUN_MS, son: bitis });
-    gorevler.push({ depo: String(depo), tur: "aktivasyon", bas: bitis - 120 * GUN_MS, son: bitis });
+    gorevler.push({ depo: String(depo), tur: "temlik", bas: bitis - gunSayisi * GUN_MS, son: bitis });
+    gorevler.push({ depo: String(depo), tur: "aktivasyon", bas: bitis - gunSayisi * GUN_MS, son: bitis });
   }
 
   await mapLimit(gorevler, 8, async (gorev) => {
@@ -4290,7 +4228,7 @@ async function farkRaporu() {
         for (const satir of extractWingSMMovementRows(payload)) {
           const duz = JSON.stringify(satir);
 
-          for (const imei of supheliListe) {
+          for (const imei of imeiler) {
             if (!duz.includes(imei)) continue;
 
             const iade = Boolean(satir?.isIade);
@@ -4314,39 +4252,137 @@ async function farkRaporu() {
     }
   });
 
-  // Net durum: satis adedi - iade adedi. Net <= 0 ise cihaz iade ile stoga donmus; net > 0 ise hala satilmis.
-  const siniflar: Record<string, any[]> = { IADE_SONRA: [], SATIS_IADE_YOK: [], KAYIT_BULUNAMADI: [] };
+  return { hareketler, listeHatalari };
+}
 
-  for (const imei of supheliListe) {
-    const liste = (hareketler.get(imei) ?? []).slice().sort((a, b) => a.tarih.localeCompare(b.tarih));
-    const satislar = liste.filter((hareket) => !hareket.iade);
-    const iadeler = liste.filter((hareket) => hareket.iade);
-    const sonSatis = satislar.length ? satislar[satislar.length - 1].tarih : "";
-    const sonIade = iadeler.length ? iadeler[iadeler.length - 1].tarih : "";
-    const dbKayit = dbHarita.get(imei);
-    const bilgi = { imei, dbSube: dbKayit?.current_branch_code, satisAdedi: satislar.length, iadeAdedi: iadeler.length, sonSatis, sonIade, hareketler: liste.slice(-4) };
+// Net durum: satis adedi - iade adedi. Iade en az 1, net <= 0 ve son iade son satistan sonra (ya da ayni gun) ise cihaz iade ile stoga donmustur.
+function satisIadeSinifi(liste: SatisHareketi[]) {
+  const sirali = liste.slice().sort((a, b) => a.tarih.localeCompare(b.tarih));
+  const satislar = sirali.filter((hareket) => !hareket.iade);
+  const iadeler = sirali.filter((hareket) => hareket.iade);
+  const sonSatis = satislar.length ? satislar[satislar.length - 1].tarih : "";
+  const sonIade = iadeler.length ? iadeler[iadeler.length - 1].tarih : "";
+  let sinif: "IADE_SONRA" | "SATIS_IADE_YOK" | "KAYIT_BULUNAMADI" = "KAYIT_BULUNAMADI";
 
-    if (iadeler.length > 0 && satislar.length - iadeler.length <= 0) siniflar.IADE_SONRA.push(bilgi);
-    else if (satislar.length > 0) siniflar.SATIS_IADE_YOK.push(bilgi);
-    else siniflar.KAYIT_BULUNAMADI.push(bilgi);
+  if (iadeler.length > 0 && satislar.length - iadeler.length <= 0 && sonIade >= sonSatis) sinif = "IADE_SONRA";
+  else if (satislar.length > 0 || iadeler.length > 0) sinif = "SATIS_IADE_YOK";
+
+  return { sinif, satisAdedi: satislar.length, iadeAdedi: iadeler.length, sonSatis, sonIade, hareketler: sirali.slice(-4) };
+}
+
+// SOLD olup WingSM stokunda gorunen cihazlar (panel durumu SOLD, WingSM canli listesinde var)
+async function soldAmaWingSMStokta(pool: Pool, candidates: DeviceCandidate[]) {
+  const imeiler = candidates.map((aday) => aday.imei);
+  const sonuc = await pool.query(
+    `SELECT DISTINCT ON (imei) id, imei, status, wing_status, current_branch_code
+     FROM public.stock_devices
+     WHERE imei = ANY($1::text[]) AND status = 'SOLD'
+     ORDER BY imei, id DESC`,
+    [imeiler]
+  );
+  const aday = new Map(candidates.map((item) => [item.imei, item]));
+
+  return sonuc.rows.map((row: any) => ({
+    id: Number(row.id),
+    imei: String(row.imei),
+    dbSube: String(row.current_branch_code),
+    wingSube: String(aday.get(String(row.imei))?.branchCode ?? ""),
+    urun: String(aday.get(String(row.imei))?.productName ?? ""),
+  }));
+}
+
+// WINGSM TEK GERCEK: WingSM canli stok listesinde gorunen cihaz panelde SOLD ise tekrar stoga alinir.
+// Tek koruma: cihaz son 30 dakika icinde satis olarak isaretlendiyse dokunulmaz (WingSM listesindeki anlik dalgalanma
+// ile ayni cihaz saniyeler icinde SOLD/AVAILABLE arasinda gidip gelmesin). Her geri alma stock_events'e yazilir.
+async function wingsmStokunaGoreSoldDuzelt(pool: Pool, candidates: DeviceCandidate[], performedBy: string) {
+  if (candidates.length === 0) return { geriAlinan: 0, imeiler: [] as string[] };
+
+  const imeiler = candidates.map((aday) => aday.imei);
+  const subeler = candidates.map((aday) => String(aday.branchCode));
+  const sonuc = await pool.query(
+    `WITH hedef AS (
+       SELECT x.imei, x.sube FROM unnest($1::text[], $2::text[]) AS x(imei, sube)
+     ), guncel AS (
+       UPDATE public.stock_devices sd
+       SET status = 'AVAILABLE', wing_status = 'IN_STOCK', current_branch_code = hedef.sube, updated_at = NOW()
+       FROM hedef
+       WHERE sd.imei = hedef.imei AND sd.status = 'SOLD'
+         AND NOT EXISTS (
+           SELECT 1 FROM public.stock_events e
+           WHERE e.device_id = sd.id AND e.event_type = 'WINGSM_SALE_DETECTED' AND e.created_at > NOW() - INTERVAL '30 minutes'
+         )
+       RETURNING sd.id, sd.imei, hedef.sube
+     ), olay AS (
+       INSERT INTO public.stock_events (device_id, imei, event_type, from_branch_code, to_branch_code, old_status, new_status, performed_by, metadata)
+       SELECT id, imei, 'WINGSM_STOCK_REVIVED', sube, sube, 'SOLD', 'AVAILABLE', $3::text, '{"neden":"WingSM canli stok listesinde gorunuyor"}'::jsonb FROM guncel
+       RETURNING 1
+     )
+     SELECT imei FROM guncel`,
+    [imeiler, subeler, performedBy]
+  );
+
+  return { geriAlinan: sonuc.rowCount ?? 0, imeiler: sonuc.rows.map((row: any) => String(row.imei)) };
+}
+
+// ======================================================
+// FARK RAPORU (SALT OKUNUR): WingSM canli sayim ile panel IMEI IMEI karsilastirilir
+// GET /api/wingsm/sync-stock?fark=1[&tam=1]  (Super Admin). WingSM'e ve veritabanina YAZMAZ.
+// ======================================================
+
+async function farkRaporu(tam = false) {
+  const snapshot = await buildWingSMSnapshot();
+  const pool = getPool();
+  const supheli = await soldAmaWingSMStokta(pool, snapshot.candidates);
+
+  // Sube ozeti: WingSM canli adet, WingSM IMEI adedi, panelde stokta sayilan
+  const subeler: Record<string, any> = {};
+
+  for (const sube of snapshot.successfulBranches) {
+    const adaylar = snapshot.candidates.filter((aday) => aday.branchCode === sube);
+    const wingSet = new Set(adaylar.map((aday) => aday.imei));
+    const dbSube = await pool.query(
+      `SELECT imei FROM public.stock_devices WHERE current_branch_code = $1 AND status IN ('AVAILABLE', 'REQUESTED', 'TRANSFER_WAITING') AND wing_status = 'IN_STOCK'`,
+      [sube]
+    );
+    const ham = snapshot.rawDepotDiagnostics[sube] ?? { rawRowCount: 0, rawQuantitySum: 0 };
+    const supheliSube = supheli.filter((cihaz) => cihaz.wingSube === sube);
+
+    subeler[sube] = {
+      wingsmHamAdet: ham.rawQuantitySum,
+      wingsmImeiSayisi: adaylar.length,
+      imeisizAdet: ham.rawQuantitySum - adaylar.length,
+      panelSayilan: dbSube.rows.length,
+      panelSoldWingStokta: supheliSube.length,
+      wingsmdeYok: dbSube.rows.filter((row: any) => !wingSet.has(String(row.imei))).length,
+    };
   }
 
-  const satisAnalizi = {
-    supheliSayisi: supheliListe.length,
-    ozet: { iadeSonra: siniflar.IADE_SONRA.length, satisIadeYok: siniflar.SATIS_IADE_YOK.length, kayitBulunamadi: siniflar.KAYIT_BULUNAMADI.length },
-    listeHatalari,
-    ornek: { iadeSonra: siniflar.IADE_SONRA.slice(0, 60).map((x) => ({ imei: x.imei, dbSube: x.dbSube, satis: x.satisAdedi, iade: x.iadeAdedi, sonSatis: x.sonSatis, sonIade: x.sonIade })), satisIadeYok: siniflar.SATIS_IADE_YOK.slice(0, 6).map((x) => ({ imei: x.imei, dbSube: x.dbSube, satis: x.satisAdedi, iade: x.iadeAdedi, sonSatis: x.sonSatis })), kayitBulunamadi: siniflar.KAYIT_BULUNAMADI.slice(0, 40).map((x) => x.imei) },
-  };
+  const { hareketler, listeHatalari } = await satisIadeHareketleri(supheli.map((cihaz) => cihaz.imei), 120);
+  const siniflar: Record<string, any[]> = { IADE_SONRA: [], SATIS_IADE_YOK: [], KAYIT_BULUNAMADI: [] };
+
+  for (const cihaz of supheli) {
+    const analiz = satisIadeSinifi(hareketler.get(cihaz.imei) ?? []);
+
+    siniflar[analiz.sinif].push({ imei: cihaz.imei, urun: cihaz.urun, wingSube: cihaz.wingSube, dbSube: cihaz.dbSube, satis: analiz.satisAdedi, iade: analiz.iadeAdedi, sonSatis: analiz.sonSatis, sonIade: analiz.sonIade });
+  }
+
+  const sinirla = (liste: any[], n: number) => (tam ? liste : liste.slice(0, n));
 
   return {
-    satisAnalizi,
+    satisAnalizi: {
+      supheliSayisi: supheli.length,
+      ozet: { iadeSonra: siniflar.IADE_SONRA.length, satisIadeYok: siniflar.SATIS_IADE_YOK.length, kayitBulunamadi: siniflar.KAYIT_BULUNAMADI.length },
+      listeHatalari,
+      iadeSonra: sinirla(siniflar.IADE_SONRA, 60),
+      satisIadeYok: sinirla(siniflar.SATIS_IADE_YOK, 6),
+      kayitBulunamadi: sinirla(siniflar.KAYIT_BULUNAMADI, 40),
+    },
     basarili: snapshot.successfulBranches,
     okumaHatalari: snapshot.stockReadErrors,
     urunDetayHatasi: snapshot.detailErrors.length,
     miktarUyusmazligi: snapshot.mismatches.slice(0, 40),
     gecersizImeiOrnekleri: snapshot.invalidImeiSamples.slice(0, 30),
     cakisanSeriler: snapshot.serialConflicts.slice(0, 20),
-    guvensizUrunKodu: snapshot.unsafeProductCodes.slice(0, 30),
     subeler,
   };
 }
@@ -4375,7 +4411,7 @@ export async function GET(
     }
 
     if (request.nextUrl.searchParams.get("fark") === "1") {
-      return json({ success: true, mode: "FARK_RAPORU", wingSMWrite: false, postgresWrite: false, ...(await farkRaporu()) });
+      return json({ success: true, mode: "FARK_RAPORU", wingSMWrite: false, postgresWrite: false, ...(await farkRaporu(request.nextUrl.searchParams.get("tam") === "1")) });
     }
 
     const snapshot =
@@ -4721,9 +4757,20 @@ export async function POST(
         actor
       );
 
+    // WingSM tek gercek: stokta gorunen ama panelde SOLD kalmis cihazlar her senkronda stoga alinir (hata senkronu bozmaz)
+    let wingsmRevive = { geriAlinan: 0, imeiler: [] as string[] };
+
+    try {
+      wingsmRevive = await wingsmStokunaGoreSoldDuzelt(getPool(), snapshot.candidates, cronAuthorized ? "WINGSM_AUTO" : "yonetici:" + actor.username);
+    } catch (reviveError) {
+      console.error("WINGSM_STOCK_REVIVE_ERROR:", reviveError);
+    }
+
     return json({
       success:
         true,
+
+      soldGeriAlinan: wingsmRevive.geriAlinan,
 
       mode:
         cronAuthorized

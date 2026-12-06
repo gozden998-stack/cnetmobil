@@ -2306,6 +2306,7 @@ const handleTalepKaydiSil = async (rowIndex: number, cihazAdi: string, magaza: s
       DEVICE_SOLD: 'SATILDI',
       WINGSM_SALE_DETECTED: 'SATILDI (WINGSM)',
       WINGSM_SALE_REVERSED: 'SATIŞ İADE (WINGSM)',
+      WINGSM_STOCK_REVIVED: 'STOĞA ALINDI (WINGSM STOKTA GÖRÜNÜYOR)',
       TRANSFER_COMPLETED_WINGSM_DIRECT: 'TRANSFER (WINGSM DİREKT)',
       SOLD: 'SATILDI',
     };

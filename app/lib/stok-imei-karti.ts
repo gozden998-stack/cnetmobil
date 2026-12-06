@@ -62,7 +62,7 @@ export type KartOlay = {
 // En yeni satış durumu: SATILDI (WINGSM_SALE_DETECTED), IADE (daha yeni WINGSM_SALE_REVERSED) ya da YOK.
 export function saleState(eventsNewestFirst: KartOlay[]): { durum: "SATILDI" | "IADE" | "YOK"; satis: SatisOzeti | null } {
   const sale = eventsNewestFirst.find((event) => event.event_type === "WINGSM_SALE_DETECTED");
-  const reversed = eventsNewestFirst.find((event) => event.event_type === "WINGSM_SALE_REVERSED");
+  const reversed = eventsNewestFirst.find((event) => event.event_type === "WINGSM_SALE_REVERSED" || event.event_type === "WINGSM_STOCK_REVIVED");
 
   if (!sale) return { durum: "YOK", satis: null };
 
