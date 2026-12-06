@@ -46,7 +46,7 @@ export const ADET_VARSAYILAN: Record<AdetKanal, AdetConfig> = {
     endDate: "2026-12-31",
     countFrom: "2026-12-01",
     publishFrom: "2026-12-07",
-    siniflar: ["1el", "2el"],
+    siniflar: ["1el", "2el", "4el"], // 4el = WingSM'de tabletlerin sınıf kodu
     puanlar: [10, 8, 5, 3, 1],
     onKosul: "",
   },
@@ -58,7 +58,7 @@ export const ADET_VARSAYILAN: Record<AdetKanal, AdetConfig> = {
     endDate: "2026-12-31",
     countFrom: "2026-12-01",
     publishFrom: "2026-12-07",
-    siniflar: ["1el", "1eltablet"],
+    siniflar: ["1el", "4el"], // 4el = WingSM'de tabletlerin sınıf kodu
     puanlar: [10, 8, 5, 3, 1],
     onKosul: "",
   },
@@ -146,7 +146,7 @@ const satirAdedi = (row: Record<string, unknown>) => {
 export function sayVodafone(sales: AdetDepoSatis[], siniflar: string[]) {
   const sayac = new Sayac();
   const secili = new Set(siniflar.map(sinifAnahtari));
-  const tabletMi = (sinif: string) => sinif.includes("tablet");
+  const tabletMi = (sinif: string) => sinif.includes("tablet") || sinif === "4el";
 
   for (const depo of sales) {
     // Temlik listesinde olan satırlar normal listede de gelirse iki kez sayılmasın (çoklu küme çıkarma)
@@ -387,7 +387,14 @@ export async function getAdetConfig(pool: Pool, kanal: AdetKanal): Promise<AdetC
     return varsayilan;
   }
 
-  return { ...varsayilan, ...(row.config as Partial<AdetConfig>), id: varsayilan.id, kanal };
+  const kayitli = { ...varsayilan, ...(row.config as Partial<AdetConfig>), id: varsayilan.id, kanal };
+
+  // İlk sürümün varsayılan sınıf listesi (4el yok) elle değiştirilmediyse yeni varsayılana geçer
+  const ilkSurum = kanal === "cmr" ? ["1el", "2el"] : ["1el", "1eltablet"];
+
+  if (JSON.stringify(kayitli.siniflar) === JSON.stringify(ilkSurum)) kayitli.siniflar = varsayilan.siniflar;
+
+  return kayitli;
 }
 
 export async function saveAdetConfig(pool: Pool, config: AdetConfig) {
