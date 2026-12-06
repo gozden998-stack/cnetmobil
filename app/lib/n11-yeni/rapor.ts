@@ -2,8 +2,8 @@
 //
 // CNETMOBIL - "N11 (Yeni)" MODÜL 8: RAPORLAR (SALT OKUNUR, panel tablosundan)
 //
-// Siparişler panele senkronlandığı günden itibaren birikir (her senkron son 7 günü okur); rapor bu birikmiş kayıtlardan
-// hesaplanır. İptal edilen kalemler ciroya dahil edilmez. Ciro = birim fiyat x adet (N11 indirimleri/komisyon hariç;
+// Siparişler panele senkronlandığı günden itibaren birikir (her senkron son 7 günü okur; "Geçmişi yükle" 30 güne kadar doldurur);
+// rapor bu kayıtlardan SİPARİŞ TARİHİNE göre hesaplanır. İptal edilen kalemler ciroya dahil edilmez. Ciro = birim fiyat x adet (N11 indirimleri/komisyon hariç;
 // kesin mali tablo için N11 uzlaşma servisi sonraki aşamada).
 
 import type { Pool } from "pg";
@@ -31,11 +31,13 @@ export async function n11Rapor(pool: Pool, gun = 30): Promise<N11Rapor> {
   await ensureN11YeniTables(pool);
 
   const g = Math.max(1, Math.min(180, Math.floor(gun)));
-  const kosul = `WHERE COALESCE(son_hareket, created_at) > now() - make_interval(days => $1)`;
+  // Gün = SİPARİŞ TARİHİ (paket geçmişindeki Created kaydı). Eski kayıtlarda yoksa son hareket tarihi kullanılır.
+  const tarih = "COALESCE(siparis_tarihi, son_hareket, created_at)";
+  const kosul = `WHERE ${tarih} > now() - make_interval(days => $1)`;
 
   const [gunluk, urunler, durumlar, ilk, islemler] = await Promise.all([
     pool.query(
-      `SELECT (COALESCE(son_hareket, created_at) AT TIME ZONE 'Europe/Istanbul')::date AS gun,
+      `SELECT (${tarih} AT TIME ZONE 'Europe/Istanbul')::date AS gun,
               count(*) FILTER (WHERE durum <> ALL($2::text[]))::int AS kalem,
               COALESCE(sum(adet) FILTER (WHERE durum <> ALL($2::text[])), 0)::int AS adet,
               COALESCE(sum(fiyat * adet) FILTER (WHERE durum <> ALL($2::text[])), 0)::float AS ciro,

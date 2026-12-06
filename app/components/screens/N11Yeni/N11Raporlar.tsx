@@ -54,6 +54,8 @@ function csvIndir(rapor: Rapor) {
 export default function N11Raporlar() {
   const [rapor, setRapor] = useState<Rapor | null>(null);
   const [gun, setGun] = useState(30);
+  const [gecmisYukleniyor, setGecmisYukleniyor] = useState(false);
+  const [bilgi, setBilgi] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -79,6 +81,27 @@ export default function N11Raporlar() {
     void yukle();
   }, [yukle]);
 
+  // N11'den son 30 günün siparişlerini okur (yalnız rapor için; IMEI ataması yapılmaz, N11'e yazılmaz)
+  const gecmisiYukle = async () => {
+    setGecmisYukleniyor(true);
+    setError("");
+    setBilgi("");
+
+    try {
+      const response = await fetch("/api/n11-yeni/siparisler", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "senkron", gecmis: true }) });
+      const payload = await response.json().catch(() => null);
+
+      if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
+
+      setBilgi(`${payload.okunan} sipariş kalemi okundu, ${payload.yeni} yeni kayıt eklendi.${payload.hatalar?.length ? " Hata: " + payload.hatalar.join(" | ") : ""}`);
+      await yukle();
+    } catch (e: any) {
+      setError(e?.message || "Geçmiş yüklenemedi.");
+    } finally {
+      setGecmisYukleniyor(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -94,6 +117,9 @@ export default function N11Raporlar() {
             <option value={30}>Son 30 gün</option>
             <option value={90}>Son 90 gün</option>
           </select>
+          <button type="button" disabled={gecmisYukleniyor || loading} onClick={() => void gecmisiYukle()} className="rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+            {gecmisYukleniyor ? "Okunuyor..." : "Geçmişi yükle (30 gün)"}
+          </button>
           <button type="button" disabled={!rapor} onClick={() => rapor && csvIndir(rapor)} className="rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             Excel indir
           </button>
@@ -104,6 +130,7 @@ export default function N11Raporlar() {
       </div>
 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-bold text-rose-700">{error}</div>}
+      {bilgi && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] font-bold text-emerald-800">{bilgi}</div>}
 
       {rapor && (
         <>

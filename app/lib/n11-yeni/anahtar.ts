@@ -77,6 +77,7 @@ export async function ensureN11YeniTables(pool: Pool) {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `);
+  await pool.query(`ALTER TABLE public.n11_yeni_siparisler ADD COLUMN IF NOT EXISTS siparis_tarihi TIMESTAMPTZ`);
   await pool.query(`CREATE INDEX IF NOT EXISTS n11_yeni_siparisler_durum_idx ON public.n11_yeni_siparisler (durum, son_hareket DESC)`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS public.n11_yeni_atamalar (

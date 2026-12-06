@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
   try {
     const pool = getPool();
 
-    if (body?.action === "senkron") return json({ success: true, ...(await siparisSenkronla(pool, kullanici)) });
+    if (body?.action === "senkron") return json({ success: true, ...(await siparisSenkronla(pool, kullanici, body?.gecmis === true ? { gun: 30, gecmis: true } : {})) });
 
     if (body?.action === "imeiDegistir") {
       await imeiDegistir(pool, String(body.orderLineId ?? ""), String(body.eskiImei ?? ""), String(body.yeniImei ?? ""), kullanici);

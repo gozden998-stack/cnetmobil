@@ -74,17 +74,19 @@ async function ata(pool: Pool, satir: { orderLineId: string; urunId: string; sto
   return { atanan, eksik: gerek };
 }
 
-export async function siparisSenkronla(pool: Pool, kullanici = "otomatik"): Promise<SiparisSenkronSonucu> {
+// secenek.gun: okunacak geçmiş gün (N11 en çok 1 ay). secenek.gecmis: yalnız rapor için geçmişi doldurur, IMEI ataması YAPILMAZ.
+export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secenek: { gun?: number; gecmis?: boolean } = {}): Promise<SiparisSenkronSonucu> {
   await ensureN11YeniTables(pool);
 
   const sonuc: SiparisSenkronSonucu = { okunan: 0, yeni: 0, atanan: 0, eksik: 0, iptalEdilen: 0, hatalar: [] };
   const simdi = Date.now();
+  const gunSayisi = Math.max(1, Math.min(30, Math.floor(secenek.gun ?? SENKRON_GUN)));
 
   for (const durum of DURUMLAR) {
     let paketler: any[] = [];
 
     try {
-      paketler = await n11PaketleriGetir(durum, simdi - SENKRON_GUN * GUN_MS, simdi);
+      paketler = await n11PaketleriGetir(durum, simdi - gunSayisi * GUN_MS, simdi);
     } catch (error) {
       sonuc.hatalar.push(error instanceof Error ? error.message : String(error));
       continue;
@@ -101,16 +103,20 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik"): Prom
         sonuc.okunan += 1;
 
         const hareket = Number(paket?.lastModifiedDate);
+        // Sipariş tarihi = paket geçmişindeki "Created" kaydı (yoksa en eski kayıt). lastModifiedDate yalnız SON hareket tarihidir.
+        const gecmis: any[] = Array.isArray(paket?.packageHistories) ? paket.packageHistories : [];
+        const olusma = gecmis.find((kayit) => text(kayit?.status).toLowerCase() === "created")?.createdDate ?? Math.min(...gecmis.map((kayit) => Number(kayit?.createdDate)).filter((n) => Number.isFinite(n) && n > 0));
+        const siparisTarihi = Number.isFinite(Number(olusma)) && Number(olusma) > 0 ? new Date(Number(olusma)) : null;
         const urunId = text(satir?.productId);
         const adet = Math.max(1, Number(satir?.quantity) || 1);
 
         const yazim = await pool.query(
           `INSERT INTO public.n11_yeni_siparisler
-             (order_line_id, order_number, paket_id, urun_id, stok_kodu, urun_adi, adet, fiyat, durum, musteri, sehir, kargo_firma, takip_no, son_hareket)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+             (order_line_id, order_number, paket_id, urun_id, stok_kodu, urun_adi, adet, fiyat, durum, musteri, sehir, kargo_firma, takip_no, son_hareket, siparis_tarihi)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
            ON CONFLICT (order_line_id) DO UPDATE SET
              durum = EXCLUDED.durum, urun_id = EXCLUDED.urun_id, stok_kodu = EXCLUDED.stok_kodu, adet = EXCLUDED.adet,
-             kargo_firma = EXCLUDED.kargo_firma, takip_no = EXCLUDED.takip_no, son_hareket = EXCLUDED.son_hareket, updated_at = now()
+             kargo_firma = EXCLUDED.kargo_firma, takip_no = EXCLUDED.takip_no, son_hareket = EXCLUDED.son_hareket, siparis_tarihi = COALESCE(EXCLUDED.siparis_tarihi, n11_yeni_siparisler.siparis_tarihi), updated_at = now()
            RETURNING (xmax = 0) AS yeni`,
           [
             lineId,
@@ -127,6 +133,7 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik"): Prom
             text(paket?.cargoProviderName).slice(0, 80) || null,
             text(paket?.cargoTrackingNumber || paket?.cargoSenderNumber).slice(0, 80) || null,
             Number.isFinite(hareket) && hareket > 0 ? new Date(hareket) : null,
+            siparisTarihi,
           ]
         );
 
@@ -136,7 +143,7 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik"): Prom
           const iptal = await pool.query(`UPDATE public.n11_yeni_atamalar SET durum = 'IPTAL', updated_at = now() WHERE order_line_id = $1 AND durum = 'ATANDI'`, [lineId]);
 
           sonuc.iptalEdilen += iptal.rowCount || 0;
-        } else if (ATANABILIR.has(durum) && urunId) {
+        } else if (!secenek.gecmis && ATANABILIR.has(durum) && urunId) {
           try {
             const atama = await ata(pool, { orderLineId: lineId, urunId, stokKodu: text(satir?.stockCode), adet }, kullanici);
 
