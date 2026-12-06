@@ -19,6 +19,7 @@ export default function N11Sorular() {
   const [error, setError] = useState("");
   const [mesaj, setMesaj] = useState("");
   const [cevaplar, setCevaplar] = useState<Record<string, string>>({});
+  const [yasSn, setYasSn] = useState<number | null>(null);
   const [arama, setArama] = useState("");
   const [panelFiltre, setPanelFiltre] = useState<"hepsi" | "panelde" | "disarida">("hepsi");
 
@@ -36,6 +37,7 @@ export default function N11Sorular() {
       setSayfaSayisi(Number(payload.sayfaSayisi) || 1);
       setToplam(Number(payload.toplam) || 0);
       setYazmaAcik(Boolean(payload.yazmaAcik));
+      setYasSn(payload.onbellekten ? Number(payload.yasSn) || 0 : null);
     } catch (e: any) {
       setError(e?.message || "Sorular okunamadı.");
       setSorular([]);
@@ -84,6 +86,11 @@ export default function N11Sorular() {
         </button>
       </div>
 
+      {yasSn !== null && !error && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-[12px] font-semibold text-slate-600">
+          N11 soruları dakikada bir kez listeliyor; bu liste {yasSn} sn önce alındı. Yeni sorular için 1 dakika sonra Yenile'ye bas.
+        </div>
+      )}
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-bold text-rose-700">{error}</div>}
       {mesaj && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-bold text-amber-800">{mesaj}</div>}
 
