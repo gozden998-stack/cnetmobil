@@ -395,6 +395,7 @@ export type IlanPlani = {
   baslik: string;
   sku: Record<string, unknown> | null;
   yazmaAcik: boolean;
+  mevcut: MevcutUrun | null;
 };
 
 // Toplu eklemede ek IMEI'lerden ilan oluşunca ürüne bağlanabilecek olanlar (stokta, hiçbir N11 ürününe bağlı değil, ilan beklemiyor)
@@ -419,6 +420,7 @@ export async function ilanPlani(pool: Pool, girdi: IlanGirdisi): Promise<IlanPla
 
   const hatalar: string[] = [];
   const uyarilar: string[] = [];
+  let mevcutUrun: MevcutUrun | null = null;
   const v: Varyant = { marka: text(girdi.varyant?.marka), model: modelTemizle(girdi.varyant?.model, girdi.varyant?.marka), hafiza: bellekEtiketi(girdi.varyant?.hafiza), renk: text(girdi.varyant?.renk), grade: gradeEtiketi(girdi.varyant?.grade) || text(girdi.varyant?.grade), garanti: garantiEtiketi(girdi.varyant?.garanti) };
   const imei = text(girdi.imei);
 
@@ -433,6 +435,8 @@ export async function ilanPlani(pool: Pool, girdi: IlanGirdisi): Promise<IlanPla
     if (cihaz.engel) hatalar.push(cihaz.engel);
 
     const mevcut = await mevcutVaryant(pool, v);
+
+    mevcutUrun = mevcut;
 
     if (mevcut) hatalar.push(`Bu varyant N11'de zaten var ("${mevcut.baslik}"). N11 aynı katalog ürününü ikinci kez açtırmaz: cihazı o ürüne ekle.`);
   }
@@ -483,7 +487,7 @@ export async function ilanPlani(pool: Pool, girdi: IlanGirdisi): Promise<IlanPla
         }
       : null;
 
-  return { ekSayisi: ekGecerli.length, gecerli: hatalar.length === 0, hatalar, uyarilar, baslik: ilanBasligiMetni, sku, yazmaAcik: n11YazmaAcik() };
+  return { ekSayisi: ekGecerli.length, gecerli: hatalar.length === 0, hatalar, uyarilar, baslik: ilanBasligiMetni, sku, yazmaAcik: n11YazmaAcik(), mevcut: mevcutUrun };
 }
 
 export type IlanAcSonucu = { taskId: string; baslik: string };

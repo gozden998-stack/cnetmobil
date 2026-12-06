@@ -252,17 +252,6 @@ function UrunlerEkrani() {
     }
   }, []);
 
-  const devralYap = async () => {
-    if (!window.confirm("Satıştaki ürünlerin şu an stokta olan bağlı IMEI'leri anahtar olarak kaydedilecek. N11'e hiçbir şey yazılmaz ve N11'deki adetler değişmez. Devam edilsin mi?")) return;
-
-    const sonuc = await anahtarPost({ action: "devral" });
-
-    if (sonuc) {
-      setMesaj(`${sonuc.urun} ürün, ${sonuc.cihaz} IMEI devralındı. IMEI'siz adet toplamı: ${sonuc.imesizToplam}.`);
-      await yukle();
-    }
-  };
-
   const anahtarDegistir = async (urunId: string, imei: string, acik: boolean) => {
     const sonuc = await anahtarPost({ action: "cihaz", urunId, imei, acik });
 
@@ -277,52 +266,6 @@ function UrunlerEkrani() {
     const sonuc = await anahtarPost({ action: "imesiz", urunId, adet });
 
     if (sonuc) {
-      await Promise.all([yukle(), detayAc(urunId, true)]);
-    }
-  };
-
-  // Mevcut ürüne cihaz ekleme (yalnız panel kaydı; N11'e yazmaz)
-  const [ekleAcik, setEkleAcik] = useState(false);
-  const [adaylar, setAdaylar] = useState<EklenebilirCihaz[]>([]);
-  const [adayYukleniyor, setAdayYukleniyor] = useState(false);
-  const [eklenecek, setEklenecek] = useState<Set<string>>(new Set());
-  const [serbestImei, setSerbestImei] = useState("");
-
-  const ekleAc = async (urunId: string) => {
-    setEkleAcik(true);
-    setEklenecek(new Set());
-    setSerbestImei("");
-    setAdayYukleniyor(true);
-
-    try {
-      const response = await fetch(`/api/n11-yeni/ekle?urun=${encodeURIComponent(urunId)}`, { cache: "no-store", credentials: "same-origin" });
-      const payload = await response.json().catch(() => null);
-
-      if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
-
-      setAdaylar(Array.isArray(payload.cihazlar) ? payload.cihazlar : []);
-    } catch (e: any) {
-      setAdaylar([]);
-      setMesaj(e?.message || "Eklenebilir cihazlar okunamadı.");
-    } finally {
-      setAdayYukleniyor(false);
-    }
-  };
-
-  const cihazEkle = async (urunId: string) => {
-    const imeiler = Array.from(new Set([...Array.from(eklenecek), ...serbestImei.split(/[\s,;]+/).filter(Boolean)]));
-
-    if (imeiler.length === 0) return;
-
-    const sonuc = await anahtarPost({ action: "ekle", urunId, imeiler });
-
-    if (sonuc) {
-      setMesaj(
-        `${sonuc.eklenen.length} cihaz eklendi. Olması gereken adet ${sonuc.hedef} oldu; N11'deki adedi güncellemek için aşağıdaki "N11 adedini yap" düğmesini kullan (N11'e yazma açıksa).${
-          sonuc.atlanan.length ? ` Eklenemeyen: ${sonuc.atlanan.map((item: { imei: string; sebep: string }) => `${item.imei} (${item.sebep})`).join(", ")}` : ""
-        }`
-      );
-      setEkleAcik(false);
       await Promise.all([yukle(), detayAc(urunId, true)]);
     }
   };
@@ -673,65 +616,6 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
               </div>
             )}
 
-            {urun.devralindi && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[14px] font-black text-slate-900">Cihaz ekle</div>
-                    <div className="text-[12px] font-semibold text-slate-500">Stokta olan aynı ürünü bu N11 ürününe bağla. N11&apos;e yazmaz; yalnız &quot;olması gereken&quot; adet artar.</div>
-                  </div>
-                  <button type="button" onClick={() => (ekleAcik ? setEkleAcik(false) : void ekleAc(urun.urunId))} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-bold text-slate-700 hover:bg-slate-50">
-                    {ekleAcik ? "Kapat" : "Cihaz ekle"}
-                  </button>
-                </div>
-
-                {ekleAcik && (
-                  <div className="mt-3 space-y-3">
-                    {adayYukleniyor ? (
-                      <div className="text-[13px] font-bold text-slate-400">Stoktaki uygun cihazlar okunuyor...</div>
-                    ) : adaylar.length === 0 ? (
-                      <div className="rounded-lg bg-amber-50 p-3 text-[12px] font-semibold text-amber-800">Bu ürüne uyan, başka bir N11 ürününe bağlı olmayan stoklu cihaz bulunamadı. Aşağıya IMEI yazarak da ekleyebilirsin.</div>
-                    ) : (
-                      <div className="max-h-[260px] overflow-auto rounded-lg border border-slate-100">
-                        <table className="w-full text-[13px]">
-                          <tbody>
-                            {adaylar.map((aday) => (
-                              <tr key={aday.imei} className="border-t border-slate-100 first:border-t-0">
-                                <td className="w-8 px-3 py-2">
-                                  <input
-                                    type="checkbox"
-                                    checked={eklenecek.has(aday.imei)}
-                                    onChange={() =>
-                                      setEklenecek((onceki) => {
-                                        const sonraki = new Set(onceki);
-
-                                        if (sonraki.has(aday.imei)) sonraki.delete(aday.imei);
-                                        else sonraki.add(aday.imei);
-
-                                        return sonraki;
-                                      })
-                                    }
-                                  />
-                                </td>
-                                <td className="py-2 pr-3 font-mono text-[13px] font-bold text-slate-900">{aday.imei}</td>
-                                <td className="px-3 py-2 text-slate-600">{[aday.model, aday.hafiza, aday.renk, aday.grade, aday.pil, aday.depo].filter(Boolean).join(" · ")}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input value={serbestImei} onChange={(event) => setSerbestImei(event.target.value)} placeholder="Ya da IMEI yaz (birden fazla için boşluk/virgül)" className="h-9 min-w-[260px] flex-1 rounded-lg border border-slate-200 px-3 font-mono text-[12px] font-semibold" />
-                      <button type="button" disabled={islemde || (eklenecek.size === 0 && !serbestImei.trim())} onClick={() => void cihazEkle(urun.urunId)} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-40">
-                        Seçilenleri ekle ({eklenecek.size + serbestImei.split(/[\s,;]+/).filter(Boolean).length})
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-[15px] font-black text-slate-900">Cihazlar ({sayi(detay.cihazlar.length)})</div>
@@ -876,20 +760,6 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-bold text-rose-700">{error}</div>}
       {mesaj && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-bold text-amber-800">{mesaj}</div>}
-
-      {ozet && ozet.acik > ozet.devralUrun && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-200 bg-violet-50 p-4">
-          <div>
-            <div className="text-[14px] font-black text-violet-900">{sayi(ozet.acik - ozet.devralUrun)} satıştaki ürün henüz devralınmadı</div>
-            <div className="text-[12px] font-semibold text-violet-800">
-              Devir, her ürünün stoktaki bağlı IMEI&apos;lerini panele anahtar olarak kaydeder. N11&apos;e hiçbir şey yazılmaz, adetler değişmez; sonra ürün ürün düzeltirsin.
-            </div>
-          </div>
-          <button type="button" disabled={islemde} onClick={() => void devralYap()} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-50">
-            {islemde ? "Devralınıyor..." : "Mevcut IMEI'leri devral"}
-          </button>
-        </div>
-      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center gap-2">

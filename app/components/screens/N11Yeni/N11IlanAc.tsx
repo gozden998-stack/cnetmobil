@@ -24,7 +24,7 @@ type Aday = {
   puan: number;
 };
 
-type Plan = { gecerli: boolean; hatalar: string[]; uyarilar: string[]; baslik: string; sku: Record<string, any> | null; yazmaAcik: boolean };
+type Plan = { gecerli: boolean; hatalar: string[]; uyarilar: string[]; baslik: string; sku: Record<string, any> | null; yazmaAcik: boolean; mevcut?: { urunId: string; baslik: string; acik: boolean } | null };
 
 type AcilanIlan = { imei: string; taskId: string; baslik: string; durum: string; urunId: string; mesaj: string; tarih: string };
 
@@ -149,21 +149,21 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
     }
   };
 
-  const mevcutaEkle = async () => {
-    if (!mevcut || !cihaz) return;
+  const mevcutaEkle = async (hedefUrun: { urunId: string; baslik: string; acik: boolean } | null = mevcut) => {
+    if (!hedefUrun || !cihaz) return;
 
     setIslemde(true);
     setHata("");
 
     try {
-      const response = await fetch("/api/n11-yeni/anahtar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ekle", urunId: mevcut.urunId, imeiler: [cihaz.imei] }) });
+      const response = await fetch("/api/n11-yeni/anahtar", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ekle", urunId: hedefUrun.urunId, imeiler: [cihaz.imei] }) });
       const payload = await response.json().catch(() => null);
 
       if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
 
       if (payload.atlanan?.length) throw new Error(payload.atlanan.map((item: { sebep: string }) => item.sebep).join(" "));
 
-      setMesaj(`Cihaz "${mevcut.baslik}" ürününe eklendi. Olması gereken adet ${payload.hedef} oldu. N11'deki adedi Ürünler sekmesinden ürünün detayında "N11 adedini ${payload.hedef} yap" ile güncelle.`);
+      setMesaj(`Cihaz "${hedefUrun.baslik}" ürününe eklendi. Olması gereken adet ${payload.hedef} oldu. N11'deki adedi Ürünler sekmesinden ürünün detayında "N11 adedini ${payload.hedef} yap" ile güncelle.`);
       setCihaz(null);
       setImei("");
     } catch (e: any) {
@@ -269,7 +269,7 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
                   Bu varyant N11&apos;de zaten var: {mevcut.baslik}
                   <div className="text-[12px] font-semibold text-violet-800">N11 aynı katalog ürününü ikinci kez açtırmaz. Cihazı bu ürüne ekleyebilirsin (N11 adedi artırması ayrı, onaylı adım).</div>
                 </div>
-                <button type="button" disabled={islemde} onClick={() => void mevcutaEkle()} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-40">
+                <button type="button" disabled={islemde} onClick={() => void mevcutaEkle(mevcut)} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-40">
                   Bu ürüne ekle
                 </button>
               </div>
@@ -420,6 +420,17 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
                   {metin}
                 </div>
               ))}
+              {plan.mevcut && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-violet-50 p-3">
+                  <div className="text-[13px] font-bold text-violet-900">
+                    Bu cihaz yeni ilan değil, mevcut ürüne eklenecek: {plan.mevcut.baslik}
+                    <div className="text-[12px] font-semibold text-violet-800">N11&apos;e yazmaz; yalnız &quot;olması gereken&quot; adet artar. N11 adedi sonra Ürünler&apos;de &quot;N11 adedini yap&quot; ile güncellenir.</div>
+                  </div>
+                  <button type="button" disabled={islemde} onClick={() => void mevcutaEkle(plan.mevcut ?? null)} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-40">
+                    Bu ürüne ekle
+                  </button>
+                </div>
+              )}
               {plan.uyarilar.map((metin) => (
                 <div key={metin} className="rounded-lg bg-amber-50 p-2.5 text-[13px] font-bold text-amber-800">
                   {metin}
