@@ -2,6 +2,7 @@ import { parseNotificationPrice } from './lib/notificationPrice';
 import SirketDegerPuanOzeti from './components/screens/SirketDegerPuanOzeti';
 import VodafoneDegerPuanOzeti from './components/screens/VodafoneDegerPuanOzeti';
 import PersonelGidisatEkrani from './components/screens/PersonelGidisatEkrani';
+import AdetYarismasi from './components/screens/AdetYarismasi';
 import React, { useEffect, useRef, useState } from 'react';
 
 
@@ -331,7 +332,7 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
     // --- KONTROLLER ---
     const [activeModal, setActiveModal] = useState<'tahmin' | 'departman' | 'personel_detay' | 'hedefler' | 'izinler' | null>(null);
     const [activeDrawer, setActiveDrawer] = useState<'personel' | 'magaza' | null>(null);
-    const [anaTab, setAnaTab] = useState<'degerpuan' | 'gidisat'>('degerpuan');
+    const [anaTab, setAnaTab] = useState<'degerpuan' | 'gidisat' | 'adet'>('degerpuan');
     const [selectedPersonel, setSelectedPersonel] = useState<any>(null);
 
 
@@ -1631,7 +1632,31 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
                 {isVodafone && (
                 <section className="mb-4">
                     <div className="overflow-hidden rounded-[22px] border border-slate-200/80 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.045)]">
-                        {(
+                        <div className="flex gap-1 overflow-x-auto border-b border-slate-100 px-3 pt-2">
+                            {[
+                                { id: 'degerpuan', label: 'Değer Puanı' },
+                                { id: 'adet', label: '🏆 Cihaz Yarışması' },
+                            ].map((item) => (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => setAnaTab(item.id as 'degerpuan' | 'adet')}
+                                    className={`-mb-px border-b-[3px] px-4 py-3 text-[12px] font-black uppercase tracking-wide transition ${
+                                        (anaTab === 'adet' ? 'adet' : 'degerpuan') === item.id
+                                            ? 'border-blue-600 text-blue-700'
+                                            : 'border-transparent text-slate-400 hover:text-slate-600'
+                                    }`}
+                                >
+                                    {item.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {anaTab === 'adet' ? (
+                            <div className="p-3 sm:p-4">
+                                <AdetYarismasi kanal="vdf" admin={Boolean(isAdmin)} />
+                            </div>
+                        ) : (
                             <>
                                 <div className="border-b border-slate-100 px-5 py-4">
                                     <h2 className="text-lg font-black tracking-tight text-[#102A56]">Şirket Değer Puan</h2>
@@ -1660,11 +1685,12 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
                             {[
                                 { id: 'degerpuan', label: 'Değer Puanı' },
                                 { id: 'gidisat', label: 'Personel Gidişatı' },
+                                { id: 'adet', label: '🏆 Cihaz Yarışması' },
                             ].map((item) => (
                                 <button
                                     key={item.id}
                                     type="button"
-                                    onClick={() => setAnaTab(item.id as 'degerpuan' | 'gidisat')}
+                                    onClick={() => setAnaTab(item.id as 'degerpuan' | 'gidisat' | 'adet')}
                                     className={`-mb-px border-b-[3px] px-4 py-3 text-[12px] font-black uppercase tracking-wide transition ${
                                         anaTab === item.id
                                             ? 'border-blue-600 text-blue-700'
@@ -1676,7 +1702,11 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
                             ))}
                         </div>
 
-                        {anaTab === 'gidisat' ? (
+                        {anaTab === 'adet' ? (
+                            <div className="p-3 sm:p-4">
+                                <AdetYarismasi kanal="cmr" admin={Boolean(isAdmin)} />
+                            </div>
+                        ) : anaTab === 'gidisat' ? (
                             <div className="p-3 sm:p-4">
                                 {/* Personel Gidişatı (WingSM, her gün 12:00'da yayınlanan rapor): CMR mağazaları kendi
                                     personelini, yönetici hepsini görür (mağaza filtresi sunucuda uygulanır). */}

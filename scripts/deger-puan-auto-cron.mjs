@@ -43,6 +43,8 @@ const TARGETS = [
   { label: "YARISMA", path: "/api/wingsm/yarisma/auto" },
   // Vodafone Sampiyonlar Ligi (12:30, yarisma gunleri disinda kendiliginden hicbir sey yapmaz)
   { label: "VDF-YARISMA", path: "/api/wingsm/vodafone/yarisma/auto" },
+  // Aralik 2026 Cihaz Adet Yarismasi (CMR + Vodafone, 12:30, yarisma gunleri disinda kendiliginden hicbir sey yapmaz)
+  { label: "ADET-YARISMA", path: "/api/wingsm/adet-yarisma/auto" },
 ];
 
 async function callEndpoint({ label, path }) {
