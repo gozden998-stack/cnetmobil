@@ -9,8 +9,8 @@
 import { NextRequest } from "next/server";
 
 import { getPool, json, requireAdminSession } from "@/app/api/wingsm/score-rules/_shared";
-import { sonIslemler } from "@/app/lib/n11-yeni/anahtar";
-import { getN11UrunDetay, getN11UrunListe } from "@/app/lib/n11-yeni/urunler";
+import { mevcutlariDevral, sonIslemler } from "@/app/lib/n11-yeni/anahtar";
+import { getN11DevralAdaylari, getN11UrunDetay, getN11UrunListe } from "@/app/lib/n11-yeni/urunler";
 import { planla } from "@/app/lib/n11-yeni/yaz";
 
 export const runtime = "nodejs";
@@ -37,7 +37,21 @@ export async function GET(request: NextRequest) {
       return json({ success: true, detay });
     }
 
-    return json({ success: true, ...(await getN11UrunListe(pool)) });
+    let liste = await getN11UrunListe(pool);
+
+    // Satıştaki ama henüz devralınmamış ürünler (yeni açılanlar dahil) kendiliğinden devralınır: stoktaki bağlı IMEI'ler panele anahtar olarak
+    // yazılır, kalan adet IMEI'siz sayılır. N11'e hiçbir şey yazılmaz, adetler değişmez; tekrar çalıştırmak güvenlidir.
+    if (liste.ozet.acik > liste.ozet.devralUrun) {
+      try {
+        const devir = await mevcutlariDevral(pool, await getN11DevralAdaylari(pool), "OTOMATIK");
+
+        if (devir.urun > 0) liste = await getN11UrunListe(pool);
+      } catch (devirHatasi) {
+        console.error("N11_YENI_OTOMATIK_DEVIR_ERROR:", devirHatasi);
+      }
+    }
+
+    return json({ success: true, ...liste });
   } catch (error) {
     console.error("N11_YENI_URUNLER_ERROR:", error);
 

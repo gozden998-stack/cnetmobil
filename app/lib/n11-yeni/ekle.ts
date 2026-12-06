@@ -10,8 +10,8 @@
 
 import type { Pool } from "pg";
 
-import { ensureN11YeniTables } from "./anahtar";
-import { getN11UrunListe } from "./urunler";
+import { ensureN11YeniTables, mevcutlariDevral } from "./anahtar";
+import { getN11DevralAdaylari, getN11UrunListe } from "./urunler";
 
 export type EklenebilirCihaz = {
   imei: string;
@@ -100,11 +100,21 @@ export async function cihazEkle(pool: Pool, urunId: string, imeiler: string[], k
 
   if (temiz.length === 0 || temiz.length > 100) throw new Error("1 ile 100 arasında IMEI seç.");
 
-  const liste = await getN11UrunListe(pool);
-  const urun = liste.urunler.find((item) => item.urunId === urunId);
+  let liste = await getN11UrunListe(pool);
+  let urun = liste.urunler.find((item) => item.urunId === urunId);
 
   if (!urun) throw new Error("Bu N11 ürünü bulunamadı.");
-  if (!urun.devralindi) throw new Error("Bu ürün henüz devralınmadı. Önce ürünler listesinde 'Mevcut IMEI'leri devral' işlemini yap.");
+
+  // Ürün henüz devralınmadıysa önce kendiliğinden devralınır (panel kaydı; N11'e yazmaz)
+  if (!urun.devralindi) {
+    const aday = (await getN11DevralAdaylari(pool)).find((item) => item.urunId === urunId) ?? { urunId, n11Adet: urun.n11Adet, stoktaImeiler: [] as string[] };
+
+    await mevcutlariDevral(pool, [aday], kullanici);
+    liste = await getN11UrunListe(pool);
+    urun = liste.urunler.find((item) => item.urunId === urunId);
+
+    if (!urun?.devralindi) throw new Error("Ürün devralınamadı.");
+  }
 
   const gecerli = temiz.filter((imei) => /^\d{15}$/.test(imei));
   const stokta = new Set((await stoktakiler(pool, gecerli)).map((row) => String(row.imei)));
