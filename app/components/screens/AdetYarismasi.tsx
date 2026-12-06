@@ -14,16 +14,6 @@ type Kanal = "cmr" | "vdf";
 const fmt = (value: unknown, digits = 0) => (value === null || value === undefined ? "-" : Number(value).toLocaleString("tr-TR", { maximumFractionDigits: digits, minimumFractionDigits: digits }));
 const dateTr = (iso: unknown) => (iso ? String(iso).split("-").reverse().join(".") : "-");
 const same = (a: unknown, b: unknown) => String(a ?? "").trim().toLocaleUpperCase("tr-TR") === String(b ?? "").trim().toLocaleUpperCase("tr-TR");
-const KIRILIM_ADI: Record<string, string> = { temlikli: "temlikli", nakit: "nakit", tablet: "tablet" };
-
-function kirilimMetni(kirilim: Row | undefined) {
-  const parcalar = Object.entries(kirilim ?? {})
-    .filter(([, adet]) => Number(adet) !== 0)
-    .map(([ad, adet]) => `${adet} ${KIRILIM_ADI[ad] ?? ad}`);
-
-  return parcalar.length > 1 ? parcalar.join(" + ") : "";
-}
-
 function Siralama({ standing, prizes, myBranch, tumu, setTumu, hedefGoster }: { standing: Row[]; prizes: Row[]; myBranch?: string; tumu: boolean; setTumu: (value: boolean) => void; hedefGoster?: boolean }) {
   const gorunen = tumu ? standing : standing.slice(0, 10);
 
@@ -45,17 +35,13 @@ function Siralama({ standing, prizes, myBranch, tumu, setTumu, hedefGoster }: { 
           {gorunen.map((kisi) => {
             const benim = same(kisi.branchLabel, myBranch);
             const odul = prizes.find((item) => item.winner && item.winner === kisi.saticiAdi);
-            const kirilim = kirilimMetni(kisi.kirilim);
 
             return (
               <tr key={`${kisi.saticiAdi}-${kisi.siralama}`} className={`text-[13px] text-slate-800 ${benim ? "bg-blue-50/60" : ""}`}>
                 <td className="px-3 py-2 font-black">{kisi.siralama}</td>
                 <td className="px-3 py-2 font-bold">{kisi.saticiAdi}</td>
                 <td className="px-3 py-2 font-semibold">{kisi.branchLabel}</td>
-                <td className="px-3 py-2 text-right font-semibold">
-                  {fmt(kisi.adet)}
-                  {kirilim && <span className="ml-1 text-[11px] font-semibold text-slate-400">({kirilim})</span>}
-                </td>
+                <td className="px-3 py-2 text-right font-semibold">{fmt(kisi.adet)}</td>
                 {hedefGoster && <td className="px-3 py-2 text-right font-semibold">{fmt(kisi.hedef)}</td>}
                 <td className="px-3 py-2 text-right font-black">{kisi.yuzde === null || kisi.yuzde === undefined ? "-" : `%${fmt(kisi.yuzde, 1)}`}</td>
                 <td className="px-3 py-2 text-right">
