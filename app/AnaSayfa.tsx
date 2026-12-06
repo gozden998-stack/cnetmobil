@@ -1654,7 +1654,7 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
 
                         {anaTab === 'adet' ? (
                             <div className="p-3 sm:p-4">
-                                <AdetYarismasi kanal="vdf" admin={Boolean(isAdmin)} />
+                                <AdetYarismasi kanal="vdf" />
                             </div>
                         ) : (
                             <>
@@ -1704,7 +1704,7 @@ export default function AnaSayfa({ selectedBranch, setAppMode, config, gidisatDa
 
                         {anaTab === 'adet' ? (
                             <div className="p-3 sm:p-4">
-                                <AdetYarismasi kanal="cmr" admin={Boolean(isAdmin)} />
+                                <AdetYarismasi kanal="cmr" />
                             </div>
                         ) : anaTab === 'gidisat' ? (
                             <div className="p-3 sm:p-4">

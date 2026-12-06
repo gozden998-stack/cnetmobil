@@ -17,7 +17,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import SatisIncele from "./SatisIncele";
 import VodafoneSonuc from "./VodafoneSonuc";
 import VodafoneRaporSonucu from "./VodafoneRaporSonucu";
-import VodafoneYarisma from "./VodafoneYarisma";
+import { AdetYonetim } from "./AdetYarismasi";
 import type { VodafoneReportView, VodafoneSettings } from "./vodafoneDegerPuanTipleri";
 
 export type Kanal = "cmr" | "vodafone";
@@ -404,7 +404,7 @@ export default function VodafoneDegerPuan({ kanalSecici }: { kanalSecici: React.
             yarismaAcik ? "border-b-2 border-blue-600 text-blue-700" : "text-slate-400 hover:text-slate-600"
           }`}
         >
-          🏆 Şampiyonlar Ligi
+          🏆 Cihaz Adet Yarışması
         </button>
       </div>
 
@@ -440,7 +440,7 @@ export default function VodafoneDegerPuan({ kanalSecici }: { kanalSecici: React.
         Vodafone Değer Puan şimdilik sadece yönetici girişinde görünür; mağazalara açık değildir.
       </div>
 
-      {yarismaAcik && <VodafoneYarisma yonetici />}
+      {yarismaAcik && <AdetYonetim kanal="vdf" />}
 
       {tab === "satis" && <SatisIncele varsayilanKanal="vodafone" />}
 

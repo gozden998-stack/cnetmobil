@@ -2,7 +2,7 @@
 
 // CNETMOBIL - Aralık Cihaz Adet Yarışması (CMR + Vodafone)
 // Personel/mağaza: her gün 12:30'da yayınlanan raporu görür (gün seçici ile geçmiş günler).
-// Yönetici: aynı ekranın altında ayarlar, hedef listesi, canlı (test) hesap ve elle yayınlama bölümü.
+// Yönetim (ayarlar, hedef listesi, canlı hesap, elle yayın) WingSM Değer Puan > Şampiyonlar Ligi içindeki "Cihaz Adet Yarışması" sekmesindedir (AdetYonetim).
 
 import React, { useCallback, useEffect, useState } from "react";
 
@@ -90,7 +90,7 @@ function OdulKartlari({ prizes, bos }: { prizes: Row[]; bos: boolean }) {
   );
 }
 
-export default function AdetYarismasi({ kanal, admin = false }: { kanal: Kanal; admin?: boolean }) {
+export default function AdetYarismasi({ kanal }: { kanal: Kanal }) {
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
   const [tumu, setTumu] = useState(false);
@@ -190,7 +190,6 @@ export default function AdetYarismasi({ kanal, admin = false }: { kanal: Kanal; 
         </>
       )}
 
-      {admin && <YoneticiPaneli kanal={kanal} onDegisti={() => void load()} />}
     </div>
   );
 }
@@ -199,7 +198,7 @@ export default function AdetYarismasi({ kanal, admin = false }: { kanal: Kanal; 
 // YÖNETİCİ PANELİ
 // ------------------------------------------------------------------
 
-function YoneticiPaneli({ kanal, onDegisti }: { kanal: Kanal; onDegisti: () => void }) {
+export function AdetYonetim({ kanal }: { kanal: Kanal }) {
   const [state, setState] = useState<Row | null>(null);
   const [mesaj, setMesaj] = useState<{ tip: "ok" | "hata"; metin: string } | null>(null);
   const [mesgul, setMesgul] = useState("");
@@ -252,7 +251,6 @@ function YoneticiPaneli({ kanal, onDegisti }: { kanal: Kanal; onDegisti: () => v
       setMesaj({ tip: "ok", metin: basari || "Tamam." });
       await yukle();
 
-      if (action === "yayinla") onDegisti();
     } catch (e: any) {
       setMesaj({ tip: "hata", metin: e?.message || "İşlem başarısız." });
     } finally {
@@ -270,7 +268,7 @@ function YoneticiPaneli({ kanal, onDegisti }: { kanal: Kanal; onDegisti: () => v
 
   return (
     <div className="space-y-4 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 p-4">
-      <div className="text-[14px] font-black uppercase text-slate-700">Yönetici paneli (personel görmez)</div>
+      <div className="text-[14px] font-black uppercase text-slate-700">Cihaz Adet Yarışması yönetimi ({kanal === "cmr" ? "CMR" : "Vodafone"}) - personel görmez</div>
 
       {mesaj && <div className={`rounded-xl border px-4 py-2.5 text-[13px] font-bold ${mesaj.tip === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-700"}`}>{mesaj.metin}</div>}
 

@@ -25,7 +25,7 @@ import * as XLSX from "xlsx";
 import WingsmDegerPuanim from "./WingsmDegerPuanim";
 import SatisIncele from "./SatisIncele";
 import PersonelGidisat from "./PersonelGidisat";
-import SampiyonlarLigi from "./SampiyonlarLigi";
+import { AdetYonetim } from "./AdetYarismasi";
 import VodafoneDegerPuan, { KANAL_STORAGE_KEY, KanalSecici, type Kanal } from "./VodafoneDegerPuan";
 import {
   magazaSatirRengi,
@@ -1356,7 +1356,7 @@ export default function WingsmDegerPuan() {
     return <VodafoneDegerPuan kanalSecici={<KanalSecici kanal={kanal} onChange={setKanal} />} />;
   }
 
-  // "Personel Gidişat" ve "Şampiyonlar Ligi" üst menüde kendi başına sekmelerdir (Değer Puanı alt menüsü kapalı).
+  // "Personel Gidişat" ve "Cihaz Adet Yarışması" üst menüde kendi başına sekmelerdir (Değer Puanı alt menüsü kapalı).
   const ustSekmeAcik = activeTab === "gidisat" || activeTab === "yarisma";
 
   return (
@@ -1405,7 +1405,7 @@ export default function WingsmDegerPuan() {
             activeTab === "yarisma" ? "border-b-2 border-blue-600 text-blue-700" : "text-slate-400 hover:text-slate-600"
           }`}
         >
-          Şampiyonlar Ligi
+          🏆 Cihaz Adet Yarışması
         </button>
       </div>
 
@@ -1439,8 +1439,8 @@ export default function WingsmDegerPuan() {
 
       {ustSekmeAcik && <div className="mb-3" />}
 
-      {/* ŞAMPİYONLAR LİGİ: CMR yarışması (şimdilik sadece yönetici) */}
-      {activeTab === "yarisma" && <SampiyonlarLigi />}
+      {/* CİHAZ ADET YARIŞMASI (Aralık): ayarlar, hedefler, hesap ve yayın yönetimi (eski Şampiyonlar Ligi sekmesi kaldırıldı) */}
+      {activeTab === "yarisma" && <AdetYonetim kanal="cmr" />}
 
       {/* RAPOR SONUCU: personelin gördüğü ekranın AYNISI (kayıtlı son rapor +
           Bugün / Dün / Önceki Gün / takvim ile geçmiş günler). Yönetici de aynı
