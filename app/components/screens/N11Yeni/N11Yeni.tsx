@@ -855,7 +855,7 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-[15px] font-black text-slate-900">Cihazlar ({sayi(detay.cihazlar.length)})</div>
+                <div className="text-[15px] font-black text-slate-900">Cihazlar ({sayi(detay.cihazlar.length)}) <span className="ml-1 text-[12px] font-bold text-slate-400">{sayi(detay.cihazlar.filter((c) => c.acik).length)} açık · {sayi(detay.cihazlar.filter((c) => !c.acik).length)} kapalı</span></div>
                 <input
                   value={imeiArama}
                   onChange={(event) => setImeiArama(event.target.value.replace(/\D/g, "").slice(0, 15))}
@@ -869,44 +869,33 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                   Bu ürüne bağlı IMEI bilinmiyor. N11&apos;deki {sayi(urun.n11Adet)} adet IMEI&apos;siz görünüyor.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[560px] text-[13px]">
-                    <thead>
-                      <tr className="text-left text-[12px] font-semibold text-slate-400">
-                        <th className="py-2 pr-3">IMEI</th>
-                        <th className="px-3 py-2">Durum</th>
-                        <th className="py-2 pl-3 text-right">N11&apos;de</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {cihazlar.map((cihaz) => (
-                        <tr key={cihaz.imei} className="border-t border-slate-100">
-                          <td className="py-3 pr-3">
-                            <button type="button" onClick={() => kopyala(cihaz.imei)} title="Kopyala" className="font-mono text-[14px] font-bold text-slate-900 hover:text-violet-700">
-                              {cihaz.imei}
-                            </button>
-                            <div className="mt-0.5 text-[12px] font-semibold text-slate-500">
-                              {[cihaz.grade, cihaz.pil, cihaz.depo].filter(Boolean).join(" · ") || "-"}
-                            </div>
-                          </td>
-                          <td className="px-3 py-3">
-                            <Etiket className={DURUM_STIL[cihaz.durum] ?? DURUM_STIL.DIGER}>{cihaz.durumAciklama}</Etiket>
-                          </td>
-                          <td className="py-3 pl-3 text-right">
-                            <button
-                              type="button"
-                              disabled={islemde || !urun.devralindi}
-                              onClick={() => void anahtarDegistir(urun.urunId, cihaz.imei, !cihaz.acik)}
-                              title={urun.devralindi ? (cihaz.acik ? "N11'de açık: kapatmak için tıkla" : "N11'de kapalı: açmak için tıkla") : "Önce ürünler listesinde 'Mevcut IMEI'leri devral' yap"}
-                              className={`inline-flex h-5 w-9 items-center rounded-full px-0.5 transition ${cihaz.acik ? "justify-end bg-emerald-500" : "justify-start bg-slate-300"} ${urun.devralindi ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}
-                            >
-                              <span className="h-4 w-4 rounded-full bg-white" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="max-h-[420px] overflow-y-auto rounded-xl border border-slate-100">
+                  <div className="sticky top-0 z-10 grid grid-cols-[minmax(150px,1.1fr)_minmax(120px,1fr)_auto_44px] items-center gap-3 bg-slate-50 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-400">
+                    <div>IMEI</div>
+                    <div>Cihaz</div>
+                    <div>Durum</div>
+                    <div className="text-right">N11&apos;de</div>
+                  </div>
+                  {cihazlar.map((cihaz) => (
+                    <div key={cihaz.imei} className="grid grid-cols-[minmax(150px,1.1fr)_minmax(120px,1fr)_auto_44px] items-center gap-3 border-t border-slate-100 px-3 py-2 hover:bg-slate-50">
+                      <button type="button" onClick={() => kopyala(cihaz.imei)} title="Kopyala" className="text-left font-mono text-[13px] font-bold text-slate-900 hover:text-violet-700">
+                        {cihaz.imei}
+                      </button>
+                      <div className="truncate text-[12px] font-semibold text-slate-500">{[cihaz.grade, cihaz.pil, cihaz.depo].filter(Boolean).join(" · ") || "-"}</div>
+                      <Etiket className={DURUM_STIL[cihaz.durum] ?? DURUM_STIL.DIGER}>{cihaz.durumAciklama}</Etiket>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={islemde || !urun.devralindi}
+                          onClick={() => void anahtarDegistir(urun.urunId, cihaz.imei, !cihaz.acik)}
+                          title={urun.devralindi ? (cihaz.acik ? "N11'de açık: kapatmak için tıkla" : "N11'de kapalı: açmak için tıkla") : "Önce ürünler listesinde 'Mevcut IMEI'leri devral' yap"}
+                          className={`inline-flex h-5 w-9 items-center rounded-full px-0.5 transition ${cihaz.acik ? "justify-end bg-emerald-500" : "justify-start bg-slate-300"} ${urun.devralindi ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}
+                        >
+                          <span className="h-4 w-4 rounded-full bg-white" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
               <div className="mt-3 text-[12px] font-semibold text-slate-400">
