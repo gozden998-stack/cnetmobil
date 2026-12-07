@@ -10,7 +10,7 @@
 
 import type { Pool } from "pg";
 
-import { ensureN11YeniTables, mevcutlariDevral } from "./anahtar";
+import { ensureN11YeniTables, imesizAdetKaydet, mevcutlariDevral } from "./anahtar";
 import { getN11DevralAdaylari, getN11UrunListe } from "./urunler";
 
 export type EklenebilirCihaz = {
@@ -143,4 +143,30 @@ export async function cihazEkle(pool: Pool, urunId: string, imeiler: string[], k
   sonuc.hedef = urun.hedef + sonuc.eklenen.length;
 
   return sonuc;
+}
+
+export type BaglaSonucu = { baglanan: string[]; atlanan: { imei: string; sebep: string }[]; imesizAdet: number; hedef: number };
+
+// IMEI'siz adetleri gerçek IMEI'lere bağlar: seçilen stoklu IMEI'ler ürüne bağlanır ve IMEI'siz adet o kadar azalır.
+// "Olması gereken" adet DEĞİŞMEZ (açık IMEI +k, IMEI'siz adet -k). N11'e ve WingSM'e hiçbir şey yazılmaz.
+export async function cihazBagla(pool: Pool, urunId: string, imeiler: string[], kullanici: string): Promise<BaglaSonucu> {
+  await ensureN11YeniTables(pool);
+
+  const temiz = Array.from(new Set(imeiler.map((imei) => String(imei).trim()).filter(Boolean)));
+
+  if (temiz.length === 0 || temiz.length > 100) throw new Error("1 ile 100 arasında IMEI seç.");
+
+  const urun = (await getN11UrunListe(pool)).urunler.find((item) => item.urunId === urunId);
+
+  if (!urun) throw new Error("Bu N11 ürünü bulunamadı.");
+  if (!urun.devralindi) throw new Error("Bu ürün henüz devralınmadı. Önce ürünler listesinde 'Mevcut IMEI'leri devral' işlemini yap.");
+  if (urun.imesizAdet <= 0) throw new Error("Bu ürünün IMEI'siz adedi yok.");
+  if (temiz.length > urun.imesizAdet) throw new Error(`IMEI'siz adet ${urun.imesizAdet}; en fazla ${urun.imesizAdet} IMEI bağlanabilir (${temiz.length} seçildi).`);
+
+  const sonuc = await cihazEkle(pool, urunId, temiz, kullanici);
+  const kalan = Math.max(0, urun.imesizAdet - sonuc.eklenen.length);
+
+  if (sonuc.eklenen.length > 0) await imesizAdetKaydet(pool, urunId, kalan, kullanici);
+
+  return { baglanan: sonuc.eklenen, atlanan: sonuc.atlanan, imesizAdet: sonuc.eklenen.length > 0 ? kalan : urun.imesizAdet, hedef: urun.hedef };
 }

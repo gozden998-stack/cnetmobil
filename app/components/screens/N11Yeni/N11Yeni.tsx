@@ -129,6 +129,14 @@ function kopyala(value: string) {
 }
 
 const beklenen = (urun: Urun) => urun.hedef;
+
+// Renk / grade metinleri benzer mi (boşsa karşılaştırma yapma; biri diğerini içeriyorsa benzer)
+const benzer = (a: string, b: string) => {
+  const x = (a || "").toLocaleLowerCase("tr-TR").replace(/[^a-z0-9ığüşöç]/g, "");
+  const y = (b || "").toLocaleLowerCase("tr-TR").replace(/[^a-z0-9ığüşöç]/g, "");
+
+  return !x || !y || x.includes(y) || y.includes(x);
+};
 const farkOf = (urun: Urun) => urun.n11Adet - beklenen(urun);
 
 // Tek durum etiketi: yeşil uyumlu, kırmızı N11'de fazla, sarı bizde fazla
@@ -181,6 +189,11 @@ function UrunlerEkrani() {
   const [fiyatPlani, setFiyatPlani] = useState<{ gecerli: boolean; sebep: string | null; uyari: string | null; yuzde: number | null; yeniSatis: number; yeniListe: number } | null>(null);
   const [fiyatYazmaAcik, setFiyatYazmaAcik] = useState(false);
   const [mesaj, setMesaj] = useState("");
+  // IMEI'siz adetleri gerçek IMEI'lere bağlama paneli
+  const [baglaAcik, setBaglaAcik] = useState(false);
+  const [baglaListe, setBaglaListe] = useState<EklenebilirCihaz[]>([]);
+  const [baglaSecili, setBaglaSecili] = useState<string[]>([]);
+  const [baglaYukleniyor, setBaglaYukleniyor] = useState(false);
 
   const anahtarPost = useCallback(async (govde: Record<string, unknown>) => {
     setIslemde(true);
@@ -236,6 +249,7 @@ function UrunlerEkrani() {
       setDetay(null);
       setImeiArama("");
       setMesaj("");
+      setBaglaAcik(false);
     }
     setDetayHata("");
     setDetayYukleniyor(!sessiz);
@@ -259,6 +273,55 @@ function UrunlerEkrani() {
 
     if (sonuc) {
       await Promise.all([yukle(), detayAc(urunId, true)]);
+    }
+  };
+
+  // Ürüne bağlanabilecek stoklu IMEI'leri getirir; aynı renkte olanlar (IMEI'siz adet kadar) seçili gelir
+  const baglaPaneliAc = async (urun: Urun) => {
+    if (baglaAcik) {
+      setBaglaAcik(false);
+
+      return;
+    }
+
+    setBaglaAcik(true);
+    setBaglaYukleniyor(true);
+    setBaglaListe([]);
+    setBaglaSecili([]);
+    setMesaj("");
+
+    try {
+      const response = await fetch(`/api/n11-yeni/ekle?urun=${encodeURIComponent(urun.urunId)}`, { cache: "no-store", credentials: "same-origin" });
+      const payload = await response.json().catch(() => null);
+
+      if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
+
+      const liste: EklenebilirCihaz[] = Array.isArray(payload.cihazlar) ? payload.cihazlar : [];
+
+      setBaglaListe(liste);
+      setBaglaSecili(liste.filter((cihaz) => benzer(cihaz.renk, urun.renk) && benzer(cihaz.grade, urun.grade)).slice(0, urun.imesizAdet).map((cihaz) => cihaz.imei));
+    } catch (e: any) {
+      setMesaj(e?.message || "Cihazlar okunamadı.");
+    } finally {
+      setBaglaYukleniyor(false);
+    }
+  };
+
+  const baglaOnayla = async (urun: Urun) => {
+    if (baglaSecili.length === 0) return;
+
+    const onay = window.confirm(`${baglaSecili.length} IMEI bu ürüne bağlanacak ve IMEI'siz adet ${baglaSecili.length} azalacak.\n"Olması gereken" adet değişmez, N11'e hiçbir şey gönderilmez.\n\nDevam edilsin mi?`);
+
+    if (!onay) return;
+
+    const sonuc = await anahtarPost({ action: "bagla", urunId: urun.urunId, imeiler: baglaSecili });
+
+    if (sonuc) {
+      const atlanan = Array.isArray(sonuc.atlanan) ? sonuc.atlanan.length : 0;
+
+      setMesaj(`${sayi(sonuc.baglanan?.length ?? 0)} IMEI bağlandı${atlanan > 0 ? `, ${sayi(atlanan)} IMEI atlandı` : ""}.`);
+      setBaglaAcik(false);
+      await Promise.all([yukle(), detayAc(urun.urunId, true)]);
     }
   };
 
@@ -614,7 +677,79 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                   <button type="button" disabled={islemde} onClick={() => void imesizDegistir(urun.urunId, urun.imesizAdet + 1)} className="h-9 w-9 rounded-lg border border-slate-200 text-[18px] font-black text-slate-700 hover:bg-slate-50 disabled:opacity-40">
                     +
                   </button>
+                  <button type="button" disabled={islemde || urun.imesizAdet <= 0} onClick={() => void baglaPaneliAc(urun)} className="ml-2 h-9 rounded-lg bg-slate-900 px-3 text-[13px] font-black text-white hover:bg-slate-700 disabled:opacity-40">
+                    {baglaAcik ? "Kapat" : "IMEI bağla"}
+                  </button>
                 </div>
+              </div>
+            )}
+
+            {urun.devralindi && baglaAcik && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="mb-1 text-[15px] font-black text-slate-900">IMEI&apos;siz adetleri IMEI&apos;ye bağla</div>
+                <div className="mb-3 text-[12px] font-semibold text-slate-500">
+                  Stokta olan, başka N11 ürününe bağlı olmayan ve model/hafızası uyan cihazlar. En fazla {sayi(urun.imesizAdet)} IMEI seçilebilir. Renk ve grade&apos;i kontrol et; uyuşmayanlar sarı görünür. Bu işlem N11&apos;e hiçbir şey göndermez, &quot;olması gereken&quot; adedi değiştirmez.
+                </div>
+
+                {baglaYukleniyor ? (
+                  <div className="text-[13px] font-semibold text-slate-500">Cihazlar okunuyor…</div>
+                ) : baglaListe.length === 0 ? (
+                  <div className="text-[13px] font-semibold text-slate-500">Bu ürüne uyan, bağlanabilir stoklu cihaz bulunamadı.</div>
+                ) : (
+                  <>
+                    <div className="max-h-80 overflow-auto rounded-xl border border-slate-100">
+                      <table className="w-full text-left text-[13px]">
+                        <thead className="sticky top-0 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2"></th>
+                            <th className="px-3 py-2">IMEI</th>
+                            <th className="px-3 py-2">Model / Hafıza</th>
+                            <th className="px-3 py-2">Renk</th>
+                            <th className="px-3 py-2">Grade</th>
+                            <th className="px-3 py-2">Pil</th>
+                            <th className="px-3 py-2">Garanti</th>
+                            <th className="px-3 py-2">Mağaza</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {baglaListe.map((cihaz) => {
+                            const isaretli = baglaSecili.includes(cihaz.imei);
+                            const renkUyar = benzer(cihaz.renk, urun.renk);
+                            const gradeUyar = benzer(cihaz.grade, urun.grade);
+
+                            return (
+                              <tr key={cihaz.imei} className="border-t border-slate-100">
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={isaretli}
+                                    disabled={!isaretli && baglaSecili.length >= urun.imesizAdet}
+                                    onChange={() => setBaglaSecili((onceki) => (onceki.includes(cihaz.imei) ? onceki.filter((imei) => imei !== cihaz.imei) : [...onceki, cihaz.imei]))}
+                                  />
+                                </td>
+                                <td className="px-3 py-2 font-black text-slate-900">{cihaz.imei}</td>
+                                <td className="px-3 py-2 font-semibold text-slate-700">{[cihaz.model, cihaz.hafiza].filter(Boolean).join(" ")}</td>
+                                <td className={`px-3 py-2 font-semibold ${renkUyar ? "text-slate-700" : "bg-amber-50 text-amber-700"}`}>{cihaz.renk || "-"}</td>
+                                <td className={`px-3 py-2 font-semibold ${gradeUyar ? "text-slate-700" : "bg-amber-50 text-amber-700"}`}>{cihaz.grade || "-"}</td>
+                                <td className="px-3 py-2 font-semibold text-slate-700">{cihaz.pil || "-"}</td>
+                                <td className="px-3 py-2 font-semibold text-slate-700">{cihaz.garanti || "-"}</td>
+                                <td className="px-3 py-2 font-semibold text-slate-700">{cihaz.depo || "-"}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <div className="text-[12px] font-semibold text-slate-500">
+                        Seçili {sayi(baglaSecili.length)} / {sayi(urun.imesizAdet)}
+                      </div>
+                      <button type="button" disabled={islemde || baglaSecili.length === 0} onClick={() => void baglaOnayla(urun)} className="h-9 rounded-lg bg-emerald-600 px-4 text-[13px] font-black text-white hover:bg-emerald-700 disabled:opacity-40">
+                        Seçilenleri bağla
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 

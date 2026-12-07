@@ -6,6 +6,7 @@
 // POST { action: "cihaz", urunId, imei, acik }               -> bir IMEI'nin "N11'de açık" anahtarını değiştir
 // POST { action: "imesiz", urunId, adet }                    -> ürünün IMEI'siz adedini değiştir
 // POST { action: "ekle", urunId, imeiler: [...] }            -> mevcut ürüne stoklu IMEI'leri bağla (bkz. lib/n11-yeni/ekle.ts)
+// POST { action: "bagla", urunId, imeiler: [...] }          -> IMEI'siz adetleri gerçek IMEI'lere bağla (IMEI'siz adet azalır, olması gereken değişmez)
 // Yalnızca panelin kendi tablolarına (n11_yeni_*) yazar. N11'e ve WingSM'e HİÇBİR istek atılmaz;
 // N11'de olması gereken adet (hedef) hesaplanır ve gösterilir, N11'e yazma sonraki adımdır.
 
@@ -13,7 +14,7 @@ import { NextRequest } from "next/server";
 
 import { getPool, json, requireAdminSession } from "@/app/api/wingsm/score-rules/_shared";
 import { cihazAnahtariKaydet, imesizAdetKaydet, mevcutlariDevral } from "@/app/lib/n11-yeni/anahtar";
-import { cihazEkle } from "@/app/lib/n11-yeni/ekle";
+import { cihazBagla, cihazEkle } from "@/app/lib/n11-yeni/ekle";
 import { getN11DevralAdaylari, getN11UrunDetay } from "@/app/lib/n11-yeni/urunler";
 
 export const runtime = "nodejs";
@@ -92,6 +93,12 @@ export async function POST(request: NextRequest) {
 
     if (body?.action === "ekle") {
       const sonuc = await cihazEkle(pool, String(body.urunId ?? "").trim(), Array.isArray(body.imeiler) ? body.imeiler.map(String) : [], kullanici);
+
+      return json({ success: true, ...sonuc });
+    }
+
+    if (body?.action === "bagla") {
+      const sonuc = await cihazBagla(pool, String(body.urunId ?? "").trim(), Array.isArray(body.imeiler) ? body.imeiler.map(String) : [], kullanici);
 
       return json({ success: true, ...sonuc });
     }
