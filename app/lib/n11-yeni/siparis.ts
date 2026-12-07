@@ -26,7 +26,8 @@ const IPTAL = new Set(["Cancelled", "UnPacked", "UnSupplied"]);
 
 const text = (value: unknown) => String(value ?? "").trim();
 
-export type SiparisSenkronSonucu = { okunan: number; yeni: number; atanan: number; eksik: number; iptalEdilen: number; hatalar: string[] };
+// paket: N11'den okunan paket sayısı (durum başına), kalem: aynı durumda okunan sipariş kalemi, atlanan: kalem numarası olmadığı için işlenemeyen kalem
+export type SiparisSenkronSonucu = { okunan: number; yeni: number; atanan: number; eksik: number; iptalEdilen: number; hatalar: string[]; paket: Record<string, number>; kalem: Record<string, number>; atlanan: number; cift: number };
 
 type AdayImei = { imei: string };
 
@@ -84,8 +85,10 @@ async function ata(pool: Pool, satir: { orderLineId: string; urunId: string; sto
 export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secenek: { gun?: number; gecmis?: boolean } = {}): Promise<SiparisSenkronSonucu> {
   await ensureN11YeniTables(pool);
 
-  const sonuc: SiparisSenkronSonucu = { okunan: 0, yeni: 0, atanan: 0, eksik: 0, iptalEdilen: 0, hatalar: [] };
+  const sonuc: SiparisSenkronSonucu = { okunan: 0, yeni: 0, atanan: 0, eksik: 0, iptalEdilen: 0, hatalar: [], paket: {}, kalem: {}, atlanan: 0, cift: 0 };
   const yeniAtananlar: string[] = [];
+  // Bu turda aktif (iptal olmayan) durumda görülen kalemler: eski/yeniden paketlenen pakette kalan iptal kaydı bunları EZMEZ
+  const aktifGorulen = new Set<string>();
   const simdi = Date.now();
   const gunSayisi = Math.max(1, Math.min(30, Math.floor(secenek.gun ?? SENKRON_GUN)));
 
@@ -102,13 +105,31 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secen
       continue;
     }
 
+    sonuc.paket[durum] = paketler.length;
+
     for (const paket of paketler) {
       const satirlar: any[] = Array.isArray(paket?.lines) ? paket.lines : [];
+
+      sonuc.kalem[durum] = (sonuc.kalem[durum] ?? 0) + satirlar.length;
+
+      if (satirlar.length === 0) sonuc.atlanan += 1;
 
       for (const satir of satirlar) {
         const lineId = text(satir?.orderLineId);
 
-        if (!/^\d+$/.test(lineId)) continue;
+        if (!/^\d+$/.test(lineId)) {
+          sonuc.atlanan += 1;
+          continue;
+        }
+
+        // Kargo kampanya kodu değişince kalem yeni pakete geçer, eski paket UnPacked/Cancelled kalır: aynı kalem iki durumda gelir.
+        // Aktif paket kazanır (iptal durumları sonra okunduğu için aksi halde kalem Hazırlanıyor'dan düşer ve IMEI atamasi iptal olur).
+        if (IPTAL.has(durum) && aktifGorulen.has(lineId)) {
+          sonuc.cift += 1;
+          continue;
+        }
+
+        if (!IPTAL.has(durum)) aktifGorulen.add(lineId);
 
         sonuc.okunan += 1;
 
