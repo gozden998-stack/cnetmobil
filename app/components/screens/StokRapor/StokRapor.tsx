@@ -61,45 +61,10 @@ const GRADE_RENK: Record<string, string> = {
 };
 const gradeRenk = (grade: string) => GRADE_RENK[grade] ?? "#94a3b8";
 
-const COLOR = { uygun: "#10b981", degil: "#f43f5e", yok: "#cbd5e1", acik: "#7c3aed", bekliyor: "#f59e0b", kapali: "#cbd5e1" };
+const COLOR = { uygun: "#10b981", degil: "#f43f5e", acik: "#7c3aed" };
 
 const sayi = (value: number) => value.toLocaleString("tr-TR");
 const yuzde = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 1000) / 10 : 0);
-
-type Parca = { etiket: string; deger: number; renk: string };
-
-// Yatay yığılmış çubuk: parçalar toplam genişliğe oranlanır (toplam = satırın kendi toplamı)
-function Cubuk({ parcalar, toplam }: { parcalar: Parca[]; toplam: number }) {
-  return (
-    <div className="flex h-7 w-full overflow-hidden rounded-lg bg-slate-100">
-      {parcalar.map((parca) =>
-        parca.deger > 0 && toplam > 0 ? (
-          <div
-            key={parca.etiket}
-            title={`${parca.etiket}: ${sayi(parca.deger)} (%${yuzde(parca.deger, toplam)})`}
-            className="flex items-center justify-center text-[12px] font-black text-white"
-            style={{ width: `${(parca.deger / toplam) * 100}%`, backgroundColor: parca.renk }}
-          >
-            {parca.deger / toplam >= 0.08 ? sayi(parca.deger) : ""}
-          </div>
-        ) : null
-      )}
-    </div>
-  );
-}
-
-function Aciklama({ items }: { items: { etiket: string; renk: string }[] }) {
-  return (
-    <div className="mb-4 flex flex-wrap gap-x-5 gap-y-1">
-      {items.map((item) => (
-        <span key={item.etiket} className="flex items-center gap-1.5 text-[12px] font-bold text-slate-600">
-          <span className="inline-block h-3 w-3 rounded-sm" style={{ backgroundColor: item.renk }} />
-          {item.etiket}
-        </span>
-      ))}
-    </div>
-  );
-}
 
 function Kutu({ baslik, alt, children }: { baslik: string; alt?: string; children: React.ReactNode }) {
   return (
@@ -169,7 +134,6 @@ export default function StokRapor() {
   }, [load]);
 
   const gradeKolonlari = rapor ? rapor.gradeler.map((g) => g.grade) : [];
-  const enBuyukKanal = rapor ? Math.max(1, ...Object.values(rapor.kanal)) : 1;
 
   return (
     <div className="space-y-5">
@@ -177,7 +141,7 @@ export default function StokRapor() {
         <div>
           <div className="text-[18px] font-black text-slate-900">Stok Raporu</div>
           <div className="text-[12px] font-semibold text-slate-500">
-            Stok = panelde AVAILABLE + WingSM IN_STOCK. Yenileme durumu son Garantili sorgusundan, online durumu panel kayıtlarından okunur (pazaryerine sorulmaz).
+            Stok = panelde AVAILABLE + WingSM IN_STOCK.
             {rapor ? ` Hazırlanma: ${new Date(rapor.olusturuldu).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "short", timeStyle: "short" })}` : ""}
           </div>
         </div>
@@ -204,210 +168,114 @@ export default function StokRapor() {
             <Kart etiket="Uygun ama online kapalı" deger={rapor.uygunAmaKapali} alt="satışa açılabilir" renk="#ea580c" />
           </div>
 
-          {rapor.n11 && (
-            <Kutu
-              baslik="N11 stok uyumu (IMEI bazlı)"
-              alt="N11 (Yeni) ekranıyla aynı veri: IMEI'ler N11'de açık ürünlere bağlı cihazlardır; bağlanmamış adetler IMEI'siz görünür. IMEI bağladıkça IMEI'siz adet azalır."
-            >
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                <Kart etiket="N11 açık adet" deger={rapor.n11.acikAdet} alt={`${sayi(rapor.n11.acikIlan)} ilan (N11 paneliyle aynı)`} renk={COLOR.acik} />
-                <Kart etiket="IMEI'li adet" deger={rapor.n11.imeliAdet} alt="IMEI'si bilinen" />
-                <Kart etiket="IMEI'li, stokta" deger={rapor.n11.imeliStokta} alt={`+${sayi(rapor.n11.imeliTalepte)} talepte · +${sayi(rapor.n11.imeliYolda)} yolda`} renk={COLOR.uygun} />
-                <Kart etiket="IMEI'li, stokta değil" deger={rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz} alt={`${sayi(rapor.n11.imeliStokDisi)} satılmış/kayıp · ${sayi(rapor.n11.imeliKayitsiz)} kayıtsız`} renk={rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz > 0 ? COLOR.degil : undefined} />
-                <Kart etiket="IMEI'siz adet" deger={rapor.n11.imesizAdet} alt={`${sayi(rapor.n11.imesizIlan)} ilanda · IMEI bilinmiyor`} renk={rapor.n11.imesizAdet > 0 ? "#ea580c" : undefined} />
-              </div>
+          {rapor.n11 && (() => {
+            const sorunlu = rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz;
 
-              <div className="mt-3 text-[13px] font-bold text-slate-600">
-                Olması gereken adet: {sayi(rapor.n11.hedefAdet)} · N11 adedi bundan farklı olan ürün: {sayi(rapor.n11.farkliUrun)}
-              </div>
-
-              {rapor.n11.stokDisiListe.length > 0 && (
-                <div className="mt-5">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[13px] font-black text-slate-800">
-                    IMEI'si bilinip stokta olmayan, N11'de açık duran cihazlar ({sayi(rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz)}
-                    {rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz > rapor.n11.stokDisiListe.length ? `, ilk ${sayi(rapor.n11.stokDisiListe.length)} gösteriliyor` : ""})
-                  </div>
-                  <button type="button" onClick={() => n11ListeIndir(rapor.n11?.stokDisiListe ?? [])} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-black text-slate-700 hover:bg-slate-50">
-                    Excel (CSV) indir
-                  </button>
-                  </div>
-                  <div className="max-h-[360px] overflow-auto rounded-xl border border-slate-100">
-                    <table className="w-full min-w-[640px] text-[13px]">
-                      <thead className="sticky top-0 bg-white">
-                        <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
-                          <th className="px-3 py-2">IMEI</th>
-                          <th className="px-3 py-2">İlan</th>
-                          <th className="px-3 py-2">N11 ürün no</th>
-                          <th className="px-3 py-2">Cihaz durumu (panel / WingSM)</th>
-                          <th className="px-3 py-2">İşlem</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rapor.n11.stokDisiListe.map((item) => (
-                          <tr key={item.imei} className="border-t border-slate-100">
-                            <td className="px-3 py-1.5 font-mono text-[12px] font-bold text-slate-700">{item.imei}</td>
-                            <td className="px-3 py-1.5 font-semibold text-slate-600">{item.baslik}</td>
-                            <td className="px-3 py-1.5 font-mono text-[12px] font-bold text-slate-500">{item.urunId}</td>
-                            <td className="px-3 py-1.5 font-bold text-rose-600">{item.cihazDurumu}</td>
-                            <td className={`px-3 py-1.5 text-[12px] font-black ${item.islem === "ELLE BAK" ? "text-amber-600" : "text-emerald-600"}`}>{item.islem}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+            return (
+              <Kutu baslik="N11 stok uyumu (IMEI bazlı)" alt="N11 (Yeni) ekranıyla aynı veri. IMEI bağladıkça IMEI'siz adet azalır.">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <Kart etiket="N11 açık adet" deger={rapor.n11.acikAdet} alt={`${sayi(rapor.n11.acikIlan)} ilan · ${sayi(rapor.n11.imeliAdet)} IMEI'li`} renk={COLOR.acik} />
+                  <Kart etiket="Olması gereken adet" deger={rapor.n11.hedefAdet} alt={`N11 adedi farklı olan ürün: ${sayi(rapor.n11.farkliUrun)}`} renk={rapor.n11.farkliUrun > 0 ? "#ea580c" : COLOR.uygun} />
+                  <Kart etiket="Sorunlu" deger={sorunlu + rapor.n11.imesizAdet} alt={`${sayi(sorunlu)} stokta değil · ${sayi(rapor.n11.imesizAdet)} IMEI'siz`} renk={sorunlu + rapor.n11.imesizAdet > 0 ? COLOR.degil : undefined} />
                 </div>
-              )}
-            </Kutu>
-          )}
 
-          
-
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            {rapor.gradeler.map((g) => (
-              <div key={g.grade} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" style={{ borderTop: `4px solid ${gradeRenk(g.grade)}` }}>
-                <div className="text-[12px] font-black uppercase tracking-wider" style={{ color: gradeRenk(g.grade) }}>
-                  {g.grade}
-                </div>
-                <div className="mt-1 text-[30px] font-black leading-none text-slate-900">{sayi(g.toplam)}</div>
-                <div className="mt-1.5 text-[12px] font-bold text-slate-500">stokun %{yuzde(g.toplam, rapor.toplam)}</div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full rounded-full" style={{ width: `${yuzde(g.toplam, rapor.toplam)}%`, backgroundColor: gradeRenk(g.grade) }} />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid gap-5 xl:grid-cols-2">
-            <Kutu baslik="Grade'e göre yenileme uygunluğu" alt="Her çubuk o grade'in tamamı; yeşil uygun, kırmızı uygun değil, gri henüz sorgulanmamış.">
-              <Aciklama
-                items={[
-                  { etiket: "Yenilemeye uygun", renk: COLOR.uygun },
-                  { etiket: "Uygun değil", renk: COLOR.degil },
-                  { etiket: "Sorgulanmamış", renk: COLOR.yok },
-                ]}
-              />
-              <div className="space-y-3">
-                {rapor.gradeler.map((g) => (
-                  <div key={g.grade} className="grid grid-cols-[88px_1fr_auto] items-center gap-3">
-                    <div className="text-[13px] font-black text-slate-700">{g.grade}</div>
-                    <Cubuk
-                      toplam={g.toplam}
-                      parcalar={[
-                        { etiket: "Yenilemeye uygun", deger: g.btk.UYGUN, renk: COLOR.uygun },
-                        { etiket: "Uygun değil", deger: g.btk.UYGUN_DEGIL, renk: COLOR.degil },
-                        { etiket: "Sorgulanmamış", deger: g.btk.SORGULANMAMIS, renk: COLOR.yok },
-                      ]}
-                    />
-                    <div className="w-12 text-right text-[12px] font-bold text-slate-500">{sayi(g.toplam)}</div>
-                  </div>
-                ))}
-                <div className="grid grid-cols-[88px_1fr_auto] items-center gap-3 border-t border-slate-100 pt-3">
-                  <div className="text-[13px] font-black text-slate-900">TOPLAM</div>
-                  <Cubuk
-                    toplam={rapor.toplam}
-                    parcalar={[
-                      { etiket: "Yenilemeye uygun", deger: rapor.btk.UYGUN, renk: COLOR.uygun },
-                      { etiket: "Uygun değil", deger: rapor.btk.UYGUN_DEGIL, renk: COLOR.degil },
-                      { etiket: "Sorgulanmamış", deger: rapor.btk.SORGULANMAMIS, renk: COLOR.yok },
-                    ]}
-                  />
-                  <div className="w-12 text-right text-[12px] font-bold text-slate-500">{sayi(rapor.toplam)}</div>
-                </div>
-              </div>
-            </Kutu>
-
-            <Kutu baslik="Grade'e göre online satış durumu" alt="Herhangi bir kanalda (N11, İdefix, İKAS, Garantili) açık olan cihazlar.">
-              <Aciklama
-                items={[
-                  { etiket: "Online açık", renk: COLOR.acik },
-                  { etiket: "Açılıyor", renk: COLOR.bekliyor },
-                  { etiket: "Kapalı / hiç açılmamış", renk: COLOR.kapali },
-                ]}
-              />
-              <div className="space-y-3">
-                {rapor.gradeler.map((g) => (
-                  <div key={g.grade} className="grid grid-cols-[88px_1fr_auto] items-center gap-3">
-                    <div className="text-[13px] font-black text-slate-700">{g.grade}</div>
-                    <Cubuk
-                      toplam={g.toplam}
-                      parcalar={[
-                        { etiket: "Online açık", deger: g.onlineAcik, renk: COLOR.acik },
-                        { etiket: "Açılıyor", deger: g.onlineBekliyor, renk: COLOR.bekliyor },
-                        { etiket: "Kapalı / hiç açılmamış", deger: g.onlineKapali, renk: COLOR.kapali },
-                      ]}
-                    />
-                    <div className="w-12 text-right text-[12px] font-bold text-slate-500">{sayi(g.toplam)}</div>
-                  </div>
-                ))}
-                <div className="grid grid-cols-[88px_1fr_auto] items-center gap-3 border-t border-slate-100 pt-3">
-                  <div className="text-[13px] font-black text-slate-900">TOPLAM</div>
-                  <Cubuk
-                    toplam={rapor.toplam}
-                    parcalar={[
-                      { etiket: "Online açık", deger: rapor.onlineAcik, renk: COLOR.acik },
-                      { etiket: "Açılıyor", deger: rapor.onlineBekliyor, renk: COLOR.bekliyor },
-                      { etiket: "Kapalı / hiç açılmamış", deger: rapor.onlineKapali, renk: COLOR.kapali },
-                    ]}
-                  />
-                  <div className="w-12 text-right text-[12px] font-bold text-slate-500">{sayi(rapor.toplam)}</div>
-                </div>
-              </div>
-            </Kutu>
-          </div>
-
-          <div className="grid gap-5 xl:grid-cols-2">
-            <Kutu baslik="Kanal bazında online açık cihaz" alt="Bir cihaz birden fazla kanalda açık olabilir; toplam bu yüzden stoktan farklı olabilir.">
-              <div className="space-y-3">
-                {(Object.keys(KANAL_ETIKET) as KanalKodu[]).map((kod) => (
-                  <div key={kod} className="grid grid-cols-[88px_1fr_auto] items-center gap-3">
-                    <div className="text-[13px] font-black text-slate-700">{KANAL_ETIKET[kod]}</div>
-                    <div className="h-7 overflow-hidden rounded-lg bg-slate-100">
-                      <div className="h-full rounded-lg" style={{ width: `${(rapor.kanal[kod] / enBuyukKanal) * 100}%`, backgroundColor: COLOR.acik }} title={`${KANAL_ETIKET[kod]}: ${sayi(rapor.kanal[kod])}`} />
+                {rapor.n11.stokDisiListe.length > 0 && (
+                  <details className="mt-4">
+                    <summary className="cursor-pointer text-[13px] font-black text-slate-800">
+                      Stokta olmayıp N11'de açık duran cihazlar ({sayi(sorunlu)}
+                      {sorunlu > rapor.n11.stokDisiListe.length ? `, ilk ${sayi(rapor.n11.stokDisiListe.length)} gösteriliyor` : ""})
+                    </summary>
+                    <div className="mt-2 flex justify-end">
+                      <button type="button" onClick={() => n11ListeIndir(rapor.n11?.stokDisiListe ?? [])} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-black text-slate-700 hover:bg-slate-50">
+                        Excel (CSV) indir
+                      </button>
                     </div>
-                    <div className="w-12 text-right text-[13px] font-black text-slate-700">{sayi(rapor.kanal[kod])}</div>
-                  </div>
-                ))}
-              </div>
-            </Kutu>
+                    <div className="mt-2 max-h-[360px] overflow-auto rounded-xl border border-slate-100">
+                      <table className="w-full min-w-[640px] text-[13px]">
+                        <thead className="sticky top-0 bg-white">
+                          <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
+                            <th className="px-3 py-2">IMEI</th>
+                            <th className="px-3 py-2">İlan</th>
+                            <th className="px-3 py-2">N11 ürün no</th>
+                            <th className="px-3 py-2">Cihaz durumu (panel / WingSM)</th>
+                            <th className="px-3 py-2">İşlem</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rapor.n11.stokDisiListe.map((item) => (
+                            <tr key={item.imei} className="border-t border-slate-100">
+                              <td className="px-3 py-1.5 font-mono text-[12px] font-bold text-slate-700">{item.imei}</td>
+                              <td className="px-3 py-1.5 font-semibold text-slate-600">{item.baslik}</td>
+                              <td className="px-3 py-1.5 font-mono text-[12px] font-bold text-slate-500">{item.urunId}</td>
+                              <td className="px-3 py-1.5 font-bold text-rose-600">{item.cihazDurumu}</td>
+                              <td className={`px-3 py-1.5 text-[12px] font-black ${item.islem === "ELLE BAK" ? "text-amber-600" : "text-emerald-600"}`}>{item.islem}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
+                )}
+              </Kutu>
+            );
+          })()}
 
-            <Kutu baslik="Grade × kanal (açık cihaz sayısı)" alt="Hangi grade hangi kanalda ne kadar açık.">
-              <div className="overflow-x-auto">
-                <table className="w-full text-[13px]">
-                  <thead>
-                    <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
-                      <th className="pb-2">Grade</th>
-                      {(Object.keys(KANAL_ETIKET) as KanalKodu[]).map((kod) => (
-                        <th key={kod} className="pb-2 text-right">
-                          {KANAL_ETIKET[kod]}
-                        </th>
-                      ))}
-                      <th className="pb-2 text-right">Uygun ama kapalı</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rapor.gradeler.map((g) => (
-                      <tr key={g.grade} className="border-t border-slate-100">
-                        <td className="py-2 font-black" style={{ color: gradeRenk(g.grade) }}>
-                          {g.grade}
-                        </td>
-                        {(Object.keys(KANAL_ETIKET) as KanalKodu[]).map((kod) => (
-                          <td key={kod} className="py-2 text-right font-bold text-slate-700">
-                            {sayi(g.kanal[kod])}
-                          </td>
-                        ))}
-                        <td className="py-2 text-right font-black text-orange-600">{sayi(g.uygunAmaKapali)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Kutu>
-          </div>
-
-          <Kutu baslik="Mağaza / depo bazında" alt="Her depodaki stok, grade dağılımı, yenileme uygunluğu ve online açık sayısı.">
+          <Kutu baslik="Grade'e göre stok" alt="Online kolonları o kanalda açık cihaz sayısıdır; bir cihaz birden fazla kanalda açık olabilir.">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-[13px]">
+              <table className="w-full min-w-[760px] text-[13px]">
+                <thead>
+                  <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
+                    <th className="pb-2">Grade</th>
+                    <th className="pb-2 text-right">Stok</th>
+                    <th className="pb-2 text-right text-emerald-600">Yenilemeye uygun</th>
+                    <th className="pb-2 text-right text-violet-600">Online açık</th>
+                    {(Object.keys(KANAL_ETIKET) as KanalKodu[]).map((kod) => (
+                      <th key={kod} className="pb-2 text-right">
+                        {KANAL_ETIKET[kod]}
+                      </th>
+                    ))}
+                    <th className="pb-2 text-right text-orange-600">Uygun ama kapalı</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rapor.gradeler.map((g) => (
+                    <tr key={g.grade} className="border-t border-slate-100">
+                      <td className="py-2 font-black" style={{ color: gradeRenk(g.grade) }}>
+                        {g.grade}
+                      </td>
+                      <td className="py-2 text-right font-black text-slate-900">
+                        {sayi(g.toplam)} <span className="text-[11px] font-bold text-slate-400">%{yuzde(g.toplam, rapor.toplam)}</span>
+                      </td>
+                      <td className="py-2 text-right font-bold text-emerald-600">{sayi(g.btk.UYGUN)}</td>
+                      <td className="py-2 text-right font-black text-violet-600">{sayi(g.onlineAcik)}</td>
+                      {(Object.keys(KANAL_ETIKET) as KanalKodu[]).map((kod) => (
+                        <td key={kod} className="py-2 text-right font-bold text-slate-700">
+                          {sayi(g.kanal[kod])}
+                        </td>
+                      ))}
+                      <td className="py-2 text-right font-black text-orange-600">{sayi(g.uygunAmaKapali)}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-t-2 border-slate-200">
+                    <td className="py-2 font-black text-slate-900">TOPLAM</td>
+                    <td className="py-2 text-right font-black text-slate-900">{sayi(rapor.toplam)}</td>
+                    <td className="py-2 text-right font-black text-emerald-600">{sayi(rapor.btk.UYGUN)}</td>
+                    <td className="py-2 text-right font-black text-violet-600">{sayi(rapor.onlineAcik)}</td>
+                    {(Object.keys(KANAL_ETIKET) as KanalKodu[]).map((kod) => (
+                      <td key={kod} className="py-2 text-right font-black text-slate-900">
+                        {sayi(rapor.kanal[kod])}
+                      </td>
+                    ))}
+                    <td className="py-2 text-right font-black text-orange-600">{sayi(rapor.uygunAmaKapali)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </Kutu>
+
+          <Kutu baslik="Mağaza / depo bazında" alt="Her depodaki stok, grade dağılımı, yenilemeye uygun ve online açık sayısı.">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-[13px]">
                 <thead>
                   <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
                     <th className="pb-2">Depo</th>
@@ -418,10 +286,7 @@ export default function StokRapor() {
                       </th>
                     ))}
                     <th className="pb-2 text-right text-emerald-600">Uygun</th>
-                    <th className="pb-2 text-right text-rose-500">Uygun değil</th>
-                    <th className="pb-2 text-right">Sorgulanmamış</th>
                     <th className="pb-2 text-right text-violet-600">Online açık</th>
-                    <th className="w-40 pb-2 pl-4">Uygunluk</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -435,19 +300,7 @@ export default function StokRapor() {
                         </td>
                       ))}
                       <td className="py-2 text-right font-bold text-emerald-600">{sayi(d.uygun)}</td>
-                      <td className="py-2 text-right font-bold text-rose-500">{sayi(d.uygunDegil)}</td>
-                      <td className="py-2 text-right font-bold text-slate-500">{sayi(d.sorgulanmamis)}</td>
                       <td className="py-2 text-right font-black text-violet-600">{sayi(d.onlineAcik)}</td>
-                      <td className="py-2 pl-4">
-                        <Cubuk
-                          toplam={d.toplam}
-                          parcalar={[
-                            { etiket: "Uygun", deger: d.uygun, renk: COLOR.uygun },
-                            { etiket: "Uygun değil", deger: d.uygunDegil, renk: COLOR.degil },
-                            { etiket: "Sorgulanmamış", deger: d.sorgulanmamis, renk: COLOR.yok },
-                          ]}
-                        />
-                      </td>
                     </tr>
                   ))}
                 </tbody>
