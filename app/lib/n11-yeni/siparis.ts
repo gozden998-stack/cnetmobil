@@ -15,6 +15,7 @@ import type { Pool } from "pg";
 
 import { ensureN11YeniTables, islemEkle } from "./anahtar";
 import { n11PaketleriGetir, n11SiparisOnayla, type N11PaketDurumu } from "./n11api";
+import { enqueueChannelClose, kickChannelCloseQueue } from "../channel-close/queue";
 import { DURUM_ACIKLAMA, N11_SAYILAN_DURUMLAR, stokDurumHaritasi } from "./urunler";
 
 const GUN_MS = 24 * 60 * 60 * 1000;
@@ -48,11 +49,11 @@ export async function atanabilirImeiler(pool: Pool, urunId: string): Promise<Ada
   return [...uygun.filter((imei) => harita.get(imei) !== "YOLDA"), ...uygun.filter((imei) => harita.get(imei) === "YOLDA")].map((imei) => ({ imei }));
 }
 
-async function ata(pool: Pool, satir: { orderLineId: string; urunId: string; stokKodu: string; adet: number }, kullanici: string): Promise<{ atanan: number; eksik: number }> {
+async function ata(pool: Pool, satir: { orderLineId: string; urunId: string; stokKodu: string; adet: number }, kullanici: string): Promise<{ atanan: number; eksik: number; imeiler: string[] }> {
   const mevcut = Number((await pool.query(`SELECT count(*)::int AS n FROM public.n11_yeni_atamalar WHERE order_line_id = $1 AND durum = 'ATANDI'`, [satir.orderLineId])).rows[0]?.n) || 0;
   let gerek = Math.max(0, satir.adet - mevcut);
 
-  if (gerek === 0) return { atanan: 0, eksik: 0 };
+  if (gerek === 0) return { atanan: 0, eksik: 0, imeiler: [] };
 
   const adaylar = await atanabilirImeiler(pool, satir.urunId);
 
@@ -60,6 +61,7 @@ async function ata(pool: Pool, satir: { orderLineId: string; urunId: string; sto
   adaylar.sort((a, b) => Number(b.imei === satir.stokKodu) - Number(a.imei === satir.stokKodu));
 
   let atanan = 0;
+  const atananImeiler: string[] = [];
 
   for (const aday of adaylar) {
     if (gerek === 0) break;
@@ -68,13 +70,14 @@ async function ata(pool: Pool, satir: { orderLineId: string; urunId: string; sto
       await pool.query(`INSERT INTO public.n11_yeni_atamalar (order_line_id, imei, durum, created_by) VALUES ($1, $2, 'ATANDI', $3)`, [satir.orderLineId, aday.imei, kullanici]);
       atanan += 1;
       gerek -= 1;
+      atananImeiler.push(aday.imei);
     } catch (error: any) {
       // Aynı anda başka bir işlem bu IMEI'yi aldıysa (benzersiz indeks) sıradakine geç
       if (error?.code !== "23505") throw error;
     }
   }
 
-  return { atanan, eksik: gerek };
+  return { atanan, eksik: gerek, imeiler: atananImeiler };
 }
 
 // secenek.gun: okunacak geçmiş gün (N11 en çok 1 ay). secenek.gecmis: yalnız rapor için geçmişi doldurur, IMEI ataması YAPILMAZ.
@@ -82,6 +85,7 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secen
   await ensureN11YeniTables(pool);
 
   const sonuc: SiparisSenkronSonucu = { okunan: 0, yeni: 0, atanan: 0, eksik: 0, iptalEdilen: 0, hatalar: [] };
+  const yeniAtananlar: string[] = [];
   const simdi = Date.now();
   const gunSayisi = Math.max(1, Math.min(30, Math.floor(secenek.gun ?? SENKRON_GUN)));
 
@@ -154,6 +158,7 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secen
             const atama = await ata(pool, { orderLineId: lineId, urunId, stokKodu: text(satir?.stockCode), adet }, kullanici);
 
             sonuc.atanan += atama.atanan;
+            yeniAtananlar.push(...atama.imeiler);
             sonuc.eksik += atama.eksik;
           } catch (error) {
             sonuc.hatalar.push(`Atama (${lineId}): ${error instanceof Error ? error.message : String(error)}`);
@@ -161,6 +166,13 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secen
         }
       }
     }
+  }
+
+  // Siparişe atanan (gerçekte satılan) IMEI'lerin İdefix ilanı kapansın. Sipariş kaleminin stok kodu çok IMEI'li üründe
+  // satılan cihazı göstermez; bu yüzden kapatma atanan IMEI'den yapılır. Yalnız kuyruğa kayıt atılır (hata yutulur).
+  if (yeniAtananlar.length > 0) {
+    await enqueueChannelClose(pool, yeniAtananlar, ["IDEFIX"], "N11_YENI_ORDER");
+    kickChannelCloseQueue(pool);
   }
 
   return sonuc;
@@ -269,6 +281,10 @@ export async function imeiDegistir(pool: Pool, orderLineId: string, eskiImei: st
   } finally {
     client.release();
   }
+
+  // Yeni atanan cihazın İdefix ilanı da kapansın (eski IMEI'nin ilanı açık kalır: cihaz stokta duruyor)
+  await enqueueChannelClose(pool, [yeniImei], ["IDEFIX"], "N11_YENI_ORDER");
+  kickChannelCloseQueue(pool);
 }
 
 // ------------------------------------------------------------------ ONAY (N11'e YAZAR, varsayılan kapalı)

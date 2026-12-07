@@ -13,9 +13,9 @@
 import type { Pool } from "pg";
 
 import { ensureN11YeniTables, islemEkle } from "./anahtar";
-import { n11OtomatikAcik } from "./n11api";
+import { n11OtomatikAcik, n11UrunDurumuOku } from "./n11api";
 import { getN11UrunListe, type N11UrunSatir } from "./urunler";
-import { adetYaz, urunDurumunuYenile } from "./yaz";
+import { adetPlaniGetir, adetYaz, urunDurumunuYenile } from "./yaz";
 
 const YAZ_LIMITI = 5;
 const PLAN_TEKRAR_SAAT = 6;
@@ -61,6 +61,24 @@ export async function canliAdetYenile(pool: Pool): Promise<CanliYenileSonuc> {
   return sonuc;
 }
 
+// Otomatik yazmanın TEK güvenli kapısı: N11'in CANLI adedi okunur; okunamazsa yazılmaz. Panel kopyası canlıya eşitlenir,
+// plan yeniden hesaplanır ve yalnız N11 adedi olması gerekenden FAZLA ise (düşürme) yazılır. Hiçbir zaman adet artırmaz.
+export async function guvenliDusur(pool: Pool, urunId: string, stokKodu: string, kullanici: string): Promise<"YAZILDI" | "GEREKSIZ" | "OKUNAMADI"> {
+  const canli = await n11UrunDurumuOku(stokKodu);
+
+  if (!canli) return "OKUNAMADI";
+
+  await urunDurumunuYenile(pool, urunId, stokKodu, canli.quantity).catch((error) => console.error("N11_YENI_GUVENLI_DUSUR_YENILE_ERROR:", error));
+
+  const plan = await adetPlaniGetir(pool, urunId);
+
+  if (!plan || !plan.yazilabilir || plan.n11Adet <= plan.hedef) return "GEREKSIZ";
+
+  await adetYaz(pool, urunId, plan.n11Adet, plan.hedef, kullanici);
+
+  return "YAZILDI";
+}
+
 // WingSM satışı yakalanır yakalanmaz (dakikalık zamanlayıcıyı beklemeden): satılan IMEI'lerin bağlı olduğu açık ürünlerde
 // N11 adedi olması gerekenden fazlaysa o ürünlere hemen kesin adet gönderilir. Yalnız otomatik yazma açıkken çalışır.
 // Önce N11'in canlı adedi okunur; böylece bayat kopya yüzünden adet artırılmaz (yalnız fazlalık düşürülür).
@@ -82,16 +100,14 @@ export async function satilanlariUzlastir(pool: Pool, imeiler: string[], kullani
 
   const adaylar = (await getN11UrunListe(pool)).urunler.filter((urun) => urunIdleri.has(urun.urunId) && urun.acik && urun.devralindi && urun.stokKodu).slice(0, SATIS_URUN_LIMITI);
 
-  for (const urun of adaylar) await urunDurumunuYenile(pool, urun.urunId, urun.stokKodu, null).catch(() => false);
+  sonuc.urun = adaylar.length;
 
-  const guncel = (await getN11UrunListe(pool)).urunler.filter((urun) => adaylar.some((aday) => aday.urunId === urun.urunId) && urun.n11Adet > urun.hedef);
-
-  sonuc.urun = guncel.length;
-
-  for (const urun of guncel) {
+  for (const urun of adaylar) {
     try {
-      await adetYaz(pool, urun.urunId, urun.n11Adet, urun.hedef, kullanici);
-      sonuc.yazilan += 1;
+      const durum = await guvenliDusur(pool, urun.urunId, urun.stokKodu, kullanici);
+
+      if (durum === "YAZILDI") sonuc.yazilan += 1;
+      else if (durum === "OKUNAMADI") sonuc.hatalar.push(`${urun.urunId}: N11 canlı adedi okunamadı, dakikalık zamanlayıcı tekrar dener.`);
     } catch (error) {
       sonuc.hatalar.push(`${urun.urunId}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -132,8 +148,8 @@ export async function otomatikCalistir(pool: Pool, kullanici = "otomatik"): Prom
   if (yaz) {
     for (const aday of adaylar.slice(0, YAZ_LIMITI)) {
       try {
-        await adetYaz(pool, aday.urunId, aday.n11Adet, aday.hedef, kullanici);
-        sonuc.yazilan += 1;
+        // Panel kopyası bayat olabilir: canlı adet okunur, yalnız gerçekten fazlaysa düşürülür
+        if ((await guvenliDusur(pool, aday.urunId, aday.stokKodu, kullanici)) === "YAZILDI") sonuc.yazilan += 1;
       } catch (error) {
         sonuc.hatalar.push(`${aday.urunId}: ${error instanceof Error ? error.message : String(error)}`);
       }

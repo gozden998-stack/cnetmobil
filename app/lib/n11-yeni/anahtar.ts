@@ -143,7 +143,7 @@ export async function ensureN11YeniTables(pool: Pool) {
 export async function bekleyenleriBagla(pool: Pool): Promise<number> {
   await ensureN11YeniTables(pool);
 
-  const bekleyen = await pool.query(`SELECT imei, ek_imeiler FROM public.n11_yeni_bekleyen WHERE durum = 'BEKLIYOR'`);
+  const bekleyen = await pool.query(`SELECT imei, ek_imeiler FROM public.n11_yeni_bekleyen WHERE durum IN ('BEKLIYOR', 'HATA')`);
   let baglanan = 0;
 
   for (const row of bekleyen.rows as any[]) {

@@ -438,6 +438,13 @@ export async function ilanPlani(pool: Pool, girdi: IlanGirdisi): Promise<IlanPla
 
     mevcutUrun = mevcut;
 
+    // Az önce açılan (N11 henüz ürünü oluşturup panele yansıtmamış) aynı varyant: ikinci ilan açılmaz
+    if (!mevcut) {
+      const acilan = await pool.query(`SELECT imei FROM public.n11_yeni_bekleyen WHERE durum IN ('BEKLIYOR', 'BAGLANDI') AND urun_adi = $1 AND imei <> $2 LIMIT 1`, [ilanBasligi(v), imei]);
+
+      if (acilan.rows.length > 0) hatalar.push(`Bu varyant için ilan zaten açılıyor (IMEI ${String(acilan.rows[0].imei)}). N11 ürünü oluşunca bu cihazı o ürüne ekle (ürün listede görününce IMEI bağla / Toplu cihaz ekle).`);
+    }
+
     if (mevcut) hatalar.push(`Bu varyant N11'de zaten var ("${mevcut.baslik}"). N11 aynı katalog ürününü ikinci kez açtırmaz: cihazı o ürüne ekle.`);
   }
 
@@ -568,7 +575,11 @@ export async function acilanIlanlar(pool: Pool, sorgula = false): Promise<Bekley
         const detay = await n11GorevSorgula(String(row.task_id));
         const satir = detay.satirlar.find((item) => item.stokKodu === String(row.imei)) ?? detay.satirlar[0];
 
-        if (satir && satir.durum && satir.durum !== "SUCCESS") {
+        // "1 sku işlenmeye alındı" N11'in sıraya alma bilgisidir, hata değildir: kayıt bekliyor kalır
+        const nedenMetni = (satir?.nedenler ?? []).join(" | ").toLocaleLowerCase("tr-TR");
+        const sirada = nedenMetni.includes("işlenmeye alındı");
+
+        if (satir && satir.durum && satir.durum !== "SUCCESS" && !sirada) {
           await pool.query(`UPDATE public.n11_yeni_bekleyen SET durum = 'HATA', mesaj = $2, updated_at = now() WHERE imei = $1 AND durum = 'BEKLIYOR'`, [row.imei, satir.nedenler.join(" | ").slice(0, 800) || satir.durum]);
         }
       } catch {

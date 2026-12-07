@@ -84,6 +84,15 @@ async function fetchStatus(appKey: string, appSecret: string, status: string, st
   return packages;
 }
 
+// N11 (Yeni) tablosunda bağlı IMEI mi (tablo yoksa ya da hata olursa false: eski davranış korunur)
+async function n11YeniBagliMi(pool: Pool, imei: string): Promise<boolean> {
+  try {
+    return ((await pool.query(`SELECT 1 FROM public.n11_yeni_cihazlar WHERE imei = $1 LIMIT 1`, [imei])).rowCount ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function pollN11OrdersForClose(pool: Pool): Promise<N11OrderPollSummary> {
   const appKey = text(process.env.N11_APP_KEY);
   const appSecret = text(process.env.N11_APP_SECRET);
@@ -138,6 +147,9 @@ export async function pollN11OrdersForClose(pool: Pool): Promise<N11OrderPollSum
         if (imei && firstRun && !isFresh) {
           // İlk tur: eski siparişlere dokunma, sadece işaretle.
           summary.skippedOld += 1;
+        } else if (imei && (await n11YeniBagliMi(pool, imei))) {
+          // N11 (Yeni)'de bağlı ürün: kapatma sipariş senkronunda ATANAN IMEI'den yapılır (stok kodu satılan cihazı göstermez)
+          summary.imeiItems += 1;
         } else if (imei) {
           summary.imeiItems += 1;
           // Önce kuyruğa at; hata olursa kalem "görüldü" sayılmaz, sonraki turda tekrar denenir.
