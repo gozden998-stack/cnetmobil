@@ -18,6 +18,7 @@ type Aday = {
   baslik: string;
   usc: string;
   kullanilmis: boolean;
+  mevcutUrun?: { urunId: string; baslik: string; acik: boolean } | null;
   yenilenmis: boolean;
   hatirlanan: boolean;
   eslesme: { model: boolean; hafiza: boolean; renk: boolean; grade: boolean; garanti: boolean };
@@ -348,6 +349,11 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
                               <div className="flex flex-wrap gap-1">
                                 {aday.hatirlanan && <Etiket className="bg-violet-50 text-violet-700">Daha önce seçildi</Etiket>}
                                 {aday.kullanilmis && <Etiket className="bg-rose-50 text-rose-700">Mağazada kullanılıyor</Etiket>}
+                                {aday.kullanilmis && aday.mevcutUrun && aday.eslesme.model && aday.eslesme.hafiza && aday.eslesme.renk && aday.eslesme.grade && aday.eslesme.garanti && (
+                                  <button type="button" disabled={islemde} onClick={() => void mevcutaEkle(aday.mevcutUrun ?? null)} className="rounded-md bg-violet-600 px-2 py-0.5 text-[11px] font-black text-white hover:bg-violet-700 disabled:opacity-40">
+                                    Cihazı bu ürüne ekle
+                                  </button>
+                                )}
                                 {!aday.yenilenmis && <Etiket className="bg-rose-50 text-rose-700">Yenilenmiş değil</Etiket>}
                                 {!aday.eslesme.model && <Etiket className="bg-amber-50 text-amber-700">Model farklı (kontrol et)</Etiket>}
                                 {aday.eslesme.renk && <Etiket className="bg-emerald-50 text-emerald-700">Renk</Etiket>}

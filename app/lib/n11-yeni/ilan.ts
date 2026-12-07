@@ -250,6 +250,8 @@ export type KatalogAdayi = {
   usc: string;
   // Mağazada başka bir ürün için zaten kullanılıyor (N11 ikinci kez açtırmaz)
   kullanilmis: boolean;
+  // Kullanılıyorsa hangi N11 ürünü (cihaz yeni ilan yerine o ürüne eklenebilir)
+  mevcutUrun: MevcutUrun | null;
   yenilenmis: boolean;
   // Daha önce bu varyant için seçilmiş
   hatirlanan: boolean;
@@ -257,13 +259,20 @@ export type KatalogAdayi = {
   puan: number;
 };
 
-async function kullanilanKataloglar(pool: Pool): Promise<Set<string>> {
+// Mağazada kullanılan katalog numaraları -> o kataloğu kullanan N11 ürün numarası (en son yenilenen kayıt)
+async function kullanilanKataloglar(pool: Pool): Promise<Map<string, string>> {
   const sonuc = await pool.query(
-    `SELECT DISTINCT COALESCE(NULLIF(raw_data -> 'n11' ->> 'catalogId', ''), NULLIF(raw_data ->> 'selectedCatalogId', '')) AS id
-     FROM public.online_listings WHERE channel = 'N11'`
+    `SELECT DISTINCT ON (cid) cid AS id, external_product_id AS urun_id
+     FROM (
+       SELECT COALESCE(NULLIF(raw_data -> 'n11' ->> 'catalogId', ''), NULLIF(raw_data ->> 'selectedCatalogId', '')) AS cid,
+              external_product_id, last_synced_at, id
+       FROM public.online_listings WHERE channel = 'N11'
+     ) k
+     WHERE cid IS NOT NULL
+     ORDER BY cid, last_synced_at DESC NULLS LAST, id DESC`
   );
 
-  return new Set(sonuc.rows.map((row: any) => String(row.id ?? "")).filter(Boolean));
+  return new Map(sonuc.rows.map((row: any) => [String(row.id ?? ""), String(row.urun_id ?? "")] as [string, string]).filter(([id]) => id !== ""));
 }
 
 // Model eşleşmesi kelime bazlı: "Galaxy S24 FE" / "iPhone 11" başlıktaki kelimelerle karşılaştırılır; Pro/Max/Plus/Mini/Ultra/FE gibi
@@ -364,10 +373,11 @@ export async function katalogAra(pool: Pool, v: Varyant): Promise<{ adaylar: Kat
     ].map((parcalar) => parcalar.map(text).filter(Boolean).join(" ")))
   );
 
-  const [bulunanlar, kullanilan, hatirlanan] = await Promise.all([
+  const [bulunanlar, kullanilan, hatirlanan, urunListesi] = await Promise.all([
     katalogAramasi(basliklar, v.marka, varsayilan.kategoriId),
     kullanilanKataloglar(pool),
     pool.query(`SELECT katalog_id FROM public.n11_yeni_katalog WHERE anahtar = $1`, [varyantAnahtari(v)]),
+    getN11UrunListe(pool).then((liste) => liste.urunler).catch(() => [] as Awaited<ReturnType<typeof getN11UrunListe>>["urunler"]),
   ]);
 
   const hatirlananId = text(hatirlanan.rows[0]?.katalog_id);
@@ -382,7 +392,8 @@ export async function katalogAra(pool: Pool, v: Varyant): Promise<{ adaylar: Kat
     const eslesme = {
       model: katalogModelUyar(model, urun.baslik),
       hafiza: hafizaN !== "" && baslikN.includes(hafizaN),
-      renk: renkN !== "" && baslikN.includes(renkN),
+      // Renk eş anlamlıları aynı sayılır (Natural = Naturel Titanyum, Gece Yarısı = Siyah ...)
+      renk: renkN !== "" && (baslikN.includes(renkN) || (renkGrubu(v.renk) !== "" && renkGrubu(urun.baslik) === renkGrubu(v.renk))),
       grade: gradeN !== "" && baslikN.includes(gradeN),
       garanti: garantiN !== "" && baslikN.includes(garantiN),
     };
@@ -391,6 +402,11 @@ export async function katalogAra(pool: Pool, v: Varyant): Promise<{ adaylar: Kat
     return {
       ...urun,
       kullanilmis: kullanilan.has(urun.katalogId),
+      mevcutUrun: (() => {
+        const bagli = urunListesi.find((item) => item.urunId === kullanilan.get(urun.katalogId));
+
+        return bagli ? { urunId: bagli.urunId, baslik: bagli.baslik, acik: bagli.acik } : null;
+      })(),
       yenilenmis,
       hatirlanan: urun.katalogId === hatirlananId,
       eslesme,
