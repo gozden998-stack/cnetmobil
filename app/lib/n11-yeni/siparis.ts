@@ -210,6 +210,8 @@ export async function siparisListesi(pool: Pool, gun = SENKRON_GUN): Promise<Sip
             COALESCE((SELECT array_agg(a.imei ORDER BY a.id) FROM public.n11_yeni_atamalar a WHERE a.order_line_id = s.order_line_id AND a.durum = 'ATANDI'), ARRAY[]::text[]) AS imeiler
      FROM public.n11_yeni_siparisler s
      WHERE COALESCE(s.son_hareket, s.created_at) > now() - make_interval(days => $1)
+        -- onay bekleyen / hazırlanan siparişler kaç günlük olursa olsun listelenir (kargoya verilmemiş iş)
+        OR s.durum IN ('Created', 'Picking')
      ORDER BY COALESCE(s.son_hareket, s.created_at) DESC
      LIMIT 600`,
     [Math.max(1, Math.min(60, gun))]
