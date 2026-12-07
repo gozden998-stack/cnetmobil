@@ -228,6 +228,8 @@ function UrunlerEkrani() {
   const [baglaYukleniyor, setBaglaYukleniyor] = useState(false);
   const [baglaTani, setBaglaTani] = useState<EklemeTanisi | null>(null);
   const [baglaAra, setBaglaAra] = useState("");
+  // Grade filtresi: A = A Kalite + Mükemmel, B = B Kalite + Çok İyi, C = C Kalite + İyi
+  const [baglaGrade, setBaglaGrade] = useState<"" | "A" | "B" | "C">("");
 
   const anahtarPost = useCallback(async (govde: Record<string, unknown>) => {
     setIslemde(true);
@@ -336,6 +338,9 @@ function UrunlerEkrani() {
 
     setBaglaAcik(true);
     setBaglaYukleniyor(true);
+    setBaglaAra("");
+    // Varsayılan: ürünün grade'i (A/B/C); tanınmazsa hepsi
+    setBaglaGrade(["A", "B", "C"].includes(gradeKodu(urun.grade)) ? (gradeKodu(urun.grade) as "A" | "B" | "C") : "");
     setBaglaListe([]);
     setBaglaSecili([]);
     setBaglaTani(null);
@@ -772,12 +777,20 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                   <div className="text-[13px] font-semibold text-slate-500">Bu ürüne uyan, bağlanabilir stoklu cihaz bulunamadı.</div>
                 ) : (
                   <>
-                    <input
-                      value={baglaAra}
-                      onChange={(event) => setBaglaAra(event.target.value)}
-                      placeholder="Ara: IMEI, model, renk, grade, mağaza"
-                      className="mb-2 h-9 w-full rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-slate-400"
-                    />
+                    <div className="mb-2 flex flex-wrap gap-2">
+                      <select value={baglaGrade} onChange={(event) => setBaglaGrade(event.target.value as "" | "A" | "B" | "C")} className="h-9 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
+                        <option value="">Grade: hepsi</option>
+                        <option value="A">A (A Kalite + Mükemmel)</option>
+                        <option value="B">B (B Kalite + Çok İyi)</option>
+                        <option value="C">C (C Kalite + İyi)</option>
+                      </select>
+                      <input
+                        value={baglaAra}
+                        onChange={(event) => setBaglaAra(event.target.value)}
+                        placeholder="Ara: IMEI, model, renk, grade, mağaza"
+                        className="h-9 min-w-[220px] flex-1 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-slate-400"
+                      />
+                    </div>
                     <div className="max-h-80 overflow-auto rounded-xl border border-slate-100">
                       <table className="w-full text-left text-[13px]">
                         <thead className="sticky top-0 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
@@ -795,6 +808,8 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                         <tbody>
                           {baglaListe.filter((cihaz) => {
                             const aranan = sade(baglaAra);
+
+                            if (baglaGrade && gradeKodu(cihaz.grade) !== baglaGrade && !baglaSecili.includes(cihaz.imei)) return false;
 
                             return !aranan || baglaSecili.includes(cihaz.imei) || sade(`${cihaz.imei} ${cihaz.model} ${cihaz.hafiza} ${cihaz.renk} ${cihaz.grade} ${cihaz.depo}`).includes(aranan);
                           }).slice(0, 600).map((cihaz) => {
