@@ -35,6 +35,7 @@ type Urun = {
   uye: number;
   stokta: number;
   talepte: number;
+  yolda?: number;
   imeiler: string[];
   devralindi: boolean;
   hedef: number;
@@ -86,6 +87,7 @@ const tarihSaat = (iso: string | null) =>
 const DURUM_STIL: Record<string, string> = {
   STOKTA: "bg-emerald-50 text-emerald-700",
   TALEPTE: "bg-blue-50 text-blue-700",
+  YOLDA: "bg-cyan-50 text-cyan-700",
   TRANSFER: "bg-violet-50 text-violet-700",
   SATILDI: "bg-slate-100 text-slate-600",
   KAYIP: "bg-rose-50 text-rose-700",
@@ -601,7 +603,7 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                 <div>
                   <div className="text-[14px] font-black text-slate-900">IMEI&apos;siz adet</div>
                   <div className="text-[12px] font-semibold text-slate-500">
-                    N11&apos;de IMEI&apos;si bilinmeyen adetler. Olması gereken = açık IMEI&apos;ler ({sayi(urun.aktifStokta)}) + IMEI&apos;siz adet ({sayi(urun.imesizAdet)}) = {sayi(urun.hedef)}
+                    N11&apos;de IMEI&apos;si bilinmeyen adetler. Olması gereken = açık IMEI&apos;ler ({sayi(urun.aktifStokta)}) + IMEI&apos;siz adet ({sayi(urun.imesizAdet)}) = {sayi(urun.hedef)}{(urun.yolda ?? 0) > 0 ? ` (${sayi(urun.yolda ?? 0)} cihaz ara depoda / transferde, hedefe dahil)` : ""}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">

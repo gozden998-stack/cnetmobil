@@ -9,6 +9,7 @@
 
 import type { Pool } from "pg";
 
+import { araDepodakiImeiler } from "../wingsm/ara-depo";
 import { bekleyenleriBagla, devralindi, getAnahtarDurumu } from "./anahtar";
 
 export type N11UrunSatir = {
@@ -35,6 +36,8 @@ export type N11UrunSatir = {
   uye: number;
   stokta: number;
   talepte: number;
+  // WingSM ara depoda (transferde) olup hedef adede sayılan cihaz sayısı
+  yolda: number;
   imeiler: string[];
   // Ürün devralındı mı (anahtar tabloları dolu) ve N11'de OLMASI GEREKEN adet:
   //   devralındıysa  = açık anahtarlı + stokta/talepte IMEI sayısı + IMEI'siz adet
@@ -66,6 +69,12 @@ const num = (value: unknown): number | null => {
 };
 
 const text = (value: unknown) => String(value ?? "").trim();
+
+// N11 adedine sayılan stok durumları: stokta, talepte (depoda) ve WingSM ara depoda (transferde, yolda)
+export const N11_SAYILAN_DURUMLAR = ["STOKTA", "TALEPTE", "YOLDA"];
+
+// Panelde kayıp/transfer/diğer görünen ama WingSM 900 ARA DEPO'da bulunan cihazlar "YOLDA" sayılır
+const YOLDA_OLABILIR = ["KAYIP", "DIGER", "TRANSFER"];
 
 // Ürünün güncel kaydı: aynı ürün numarasındaki kayıtlardan en son yenilenen
 const SON_CTE = `
@@ -165,6 +174,7 @@ export async function getN11UrunListe(pool: Pool): Promise<N11UrunListe> {
       uye: Number(row.uye) || 0,
       stokta: Number(row.stokta) || 0,
       talepte: Number(row.talepte) || 0,
+      yolda: 0,
       imeiler: Array.isArray(row.imeiler) ? row.imeiler.map(text) : [],
       devralindi: false,
       hedef: (Number(row.stokta) || 0) + (Number(row.talepte) || 0),
@@ -180,15 +190,28 @@ export async function getN11UrunListe(pool: Pool): Promise<N11UrunListe> {
   const anahtar = await getAnahtarDurumu(pool);
   const stokHarita = await stokDurumHaritasi(pool, Array.from(anahtar.cihazByImei.keys()));
 
+  // Devralınmamış ürünlerde ara depodaki (transferdeki) cihazları da hedef adede ekle
+  const devralinmayanImeiler = Array.from(new Set(urunler.filter((urun) => !devralindi(anahtar, urun.urunId)).flatMap((urun) => urun.imeiler)));
+  const araDepoda = await araDepodakiImeiler(pool, devralinmayanImeiler);
+  const yoldaHarita = araDepoda.size > 0 ? await stokDurumHaritasi(pool, Array.from(araDepoda)) : new Map<string, string>();
+
   for (const urun of urunler) {
-    if (!devralindi(anahtar, urun.urunId)) continue;
+    if (!devralindi(anahtar, urun.urunId)) {
+      urun.yolda = urun.imeiler.filter((imei) => yoldaHarita.get(imei) === "YOLDA").length;
+      urun.hedef += urun.yolda;
+      urun.aktifStokta += urun.yolda;
+
+      continue;
+    }
 
     const kayitli = anahtar.imeilerByUrun.get(urun.urunId) ?? [];
-    const aktifStokta = kayitli.filter((imei) => anahtar.cihazByImei.get(imei)?.acik && !anahtar.atanmis.has(imei) && ["STOKTA", "TALEPTE"].includes(stokHarita.get(imei) ?? "")).length;
+    const sayilanlar = kayitli.filter((imei) => anahtar.cihazByImei.get(imei)?.acik && !anahtar.atanmis.has(imei) && N11_SAYILAN_DURUMLAR.includes(stokHarita.get(imei) ?? ""));
+    const aktifStokta = sayilanlar.length;
     const imesiz = anahtar.imesizByUrun.get(urun.urunId) ?? 0;
 
     urun.devralindi = true;
     urun.aktifStokta = aktifStokta;
+    urun.yolda = sayilanlar.filter((imei) => stokHarita.get(imei) === "YOLDA").length;
     urun.imesizAdet = imesiz;
     urun.hedef = aktifStokta + imesiz;
   }
@@ -212,7 +235,8 @@ export async function getN11UrunListe(pool: Pool): Promise<N11UrunListe> {
   return { urunler, ozet };
 }
 
-// IMEI -> STOKTA | TALEPTE | TRANSFER | SATILDI | KAYIP | KAYITSIZ | DIGER (en uygun stok kaydına göre)
+// IMEI -> STOKTA | TALEPTE | YOLDA | TRANSFER | SATILDI | KAYIP | KAYITSIZ | DIGER (en uygun stok kaydına göre)
+// YOLDA: panelde kayıp/transfer/diğer görünür ama WingSM 900 ARA DEPO'da (transferde) bulunur
 export async function stokDurumHaritasi(pool: Pool, imeiler: string[]): Promise<Map<string, string>> {
   const harita = new Map<string, string>();
 
@@ -230,6 +254,14 @@ export async function stokDurumHaritasi(pool: Pool, imeiler: string[]): Promise<
 
   for (const row of stok.rows as any[]) harita.set(text(row.imei), durumOf(row.status, row.wing_status).durum);
 
+  const yolaAdaylar = imeiler.filter((imei) => YOLDA_OLABILIR.includes(harita.get(imei) ?? ""));
+
+  if (yolaAdaylar.length > 0) {
+    const araDepoda = await araDepodakiImeiler(pool, yolaAdaylar);
+
+    for (const imei of araDepoda) harita.set(imei, "YOLDA");
+  }
+
   return harita;
 }
 
@@ -242,7 +274,7 @@ export async function getN11DevralAdaylari(pool: Pool): Promise<{ urunId: string
   return acikUrunler.map((urun) => ({
     urunId: urun.urunId,
     n11Adet: urun.n11Adet,
-    stoktaImeiler: urun.imeiler.filter((imei) => ["STOKTA", "TALEPTE"].includes(harita.get(imei) ?? "")),
+    stoktaImeiler: urun.imeiler.filter((imei) => N11_SAYILAN_DURUMLAR.includes(harita.get(imei) ?? "")),
   }));
 }
 
@@ -250,7 +282,7 @@ export type N11CihazKaynak = "GUNCEL_KOD" | "ESKI_KOD" | "HAVUZ_LISTESI" | "PANE
 
 export type N11CihazSatir = {
   imei: string;
-  // STOKTA | TALEPTE | TRANSFER | SATILDI | KAYIP | KAYITSIZ | DIGER
+  // STOKTA | TALEPTE | YOLDA | TRANSFER | SATILDI | KAYIP | KAYITSIZ | DIGER
   durum: string;
   durumAciklama: string;
   depo: string;
@@ -285,6 +317,7 @@ export type N11UrunDetay = {
 export const DURUM_ACIKLAMA: Record<string, string> = {
   STOKTA: "Stokta",
   TALEPTE: "Talepte (depoda)",
+  YOLDA: "Ara depoda (transferde)",
   TRANSFER: "Transfer bekliyor",
   SATILDI: "Satıldı",
   KAYIP: "Kayıp / WingSM'de yok",
@@ -362,14 +395,21 @@ export async function getN11UrunDetay(pool: Pool, urunId: string): Promise<N11Ur
     );
 
     const byImei = new Map<string, any>(stok.rows.map((row: any) => [text(row.imei), row]));
+    const araDepoda = await araDepodakiImeiler(pool, imeiler);
 
     for (const imei of imeiler) {
       const row = byImei.get(imei);
-      const { durum, aciklama } = durumOf(row?.status, row?.wing_status);
+      let { durum, aciklama } = durumOf(row?.status, row?.wing_status);
+
+      // Panelde kayıp/transfer/diğer görünen ama WingSM ara depoda olan cihaz = yolda
+      if (araDepoda.has(imei) && YOLDA_OLABILIR.includes(durum)) {
+        durum = "YOLDA";
+        aciklama = DURUM_ACIKLAMA.YOLDA;
+      }
 
       const kayit = anahtar.cihazByImei.get(imei);
       const kayitli = Boolean(kayit && kayit.urunId === id);
-      const stokludur = durum === "STOKTA" || durum === "TALEPTE";
+      const stokludur = N11_SAYILAN_DURUMLAR.includes(durum);
       const acik = urun.devralindi ? kayitli && kayit!.acik : stokludur;
       const atandi = anahtar.atanmis.has(imei);
 
@@ -395,7 +435,7 @@ export async function getN11UrunDetay(pool: Pool, urunId: string): Promise<N11Ur
   }
 
   // Önce N11'e sayılacaklar, sonra diğerleri
-  const sira: Record<string, number> = { STOKTA: 0, TALEPTE: 1, TRANSFER: 2, KAYITSIZ: 3, DIGER: 4, KAYIP: 5, SATILDI: 6 };
+  const sira: Record<string, number> = { STOKTA: 0, TALEPTE: 1, YOLDA: 2, TRANSFER: 3, KAYITSIZ: 4, DIGER: 5, KAYIP: 6, SATILDI: 7 };
 
   cihazlar.sort((a, b) => (sira[a.durum] ?? 9) - (sira[b.durum] ?? 9) || a.imei.localeCompare(b.imei));
 

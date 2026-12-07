@@ -15,7 +15,7 @@ import type { Pool } from "pg";
 
 import { ensureN11YeniTables, islemEkle } from "./anahtar";
 import { n11PaketleriGetir, n11SiparisOnayla, type N11PaketDurumu } from "./n11api";
-import { DURUM_ACIKLAMA, stokDurumHaritasi } from "./urunler";
+import { DURUM_ACIKLAMA, N11_SAYILAN_DURUMLAR, stokDurumHaritasi } from "./urunler";
 
 const GUN_MS = 24 * 60 * 60 * 1000;
 const SENKRON_GUN = 7;
@@ -42,7 +42,10 @@ export async function atanabilirImeiler(pool: Pool, urunId: string): Promise<Ada
   const imeiler: string[] = sonuc.rows.map((row: any) => String(row.imei));
   const harita = await stokDurumHaritasi(pool, imeiler);
 
-  return imeiler.filter((imei) => ["STOKTA", "TALEPTE"].includes(harita.get(imei) ?? "")).map((imei) => ({ imei }));
+  const uygun = imeiler.filter((imei) => N11_SAYILAN_DURUMLAR.includes(harita.get(imei) ?? ""));
+
+  // Ara depodaki (yolda) cihazlar en sona: önce elde olan stok atanır (sıra korunur)
+  return [...uygun.filter((imei) => harita.get(imei) !== "YOLDA"), ...uygun.filter((imei) => harita.get(imei) === "YOLDA")].map((imei) => ({ imei }));
 }
 
 async function ata(pool: Pool, satir: { orderLineId: string; urunId: string; stokKodu: string; adet: number }, kullanici: string): Promise<{ atanan: number; eksik: number }> {

@@ -52,6 +52,8 @@ import {
   WINGSM_DEPOT_MAP,
 } from "@/app/lib/wingsm/server";
 
+import { ARA_DEPO_KODU, araDepoKaydet, araDepoSeriAyikla } from "@/app/lib/wingsm/ara-depo";
+
 import { autoZeroN11StockForSoldImei } from "@/app/lib/n11/stock";
 import { enqueueChannelClose, kickChannelCloseQueue } from "@/app/lib/channel-close/queue";
 
@@ -253,6 +255,14 @@ type SnapshotResult = {
         rawQuantitySum: number;
       }
     >;
+
+  // WingSM 900 ARA DEPO (transferde / yolda). Sadece bilgi amaclidir: hata olsa bile
+  // yukaridaki guvenlik alanlarini (detailErrors vb.) ETKILEMEZ.
+  araDepo: {
+    imeiler: Array<{ imei: string; productCode: string }>;
+    tamOkundu: boolean;
+    hatalar: string[];
+  };
 
   startedAt:
     Date;
@@ -1143,6 +1153,60 @@ Promise<SnapshotResult> {
   > = {};
 
   // ==================================================
+  // 900 ARA DEPO (transferde olan cihazlar) - yan bilgi, hata ana akisi bozmaz
+  // ==================================================
+
+  const araImeiler =
+    new Map<string, string>();
+
+  const araHatalar:
+    string[] = [];
+
+  const araKodlari =
+    new Set<string>();
+
+  const araListePromise =
+    (async () => {
+      try {
+        const response:
+          any =
+          await getWingSMStock(
+            ARA_DEPO_KODU,
+            true
+          );
+
+        const rows:
+          WingStockRow[] =
+          Array.isArray(
+            response?.data
+          )
+            ? response.data
+            : [];
+
+        for (const row of rows) {
+          const code =
+            text(row?.MalKod);
+
+          if (
+            code &&
+            numberOrZero(
+              row?.DepoMiktar
+            ) > 0
+          ) {
+            araKodlari.add(code);
+          }
+        }
+      } catch (error) {
+        araHatalar.push(
+          "ara depo liste: " +
+            (error instanceof Error
+              ? error.message
+              : "okuma hatasi")
+        );
+      }
+    })();
+
+  // ==================================================
   // 5 DEPO
   // ==================================================
 
@@ -1274,6 +1338,8 @@ Promise<SnapshotResult> {
     )
   );
 
+  await araListePromise;
+
   const productCodes =
     Array.from(
       sampleStockByCode
@@ -1353,6 +1419,19 @@ Promise<SnapshotResult> {
             ? detail.data
                 .listSeri
             : [];
+
+        // 900 ARA DEPO: ayni urun detayindan, ek istek atmadan
+        for (
+          const araImei of
+          araDepoSeriAyikla(
+            serialRows
+          )
+        ) {
+          araImeiler.set(
+            araImei,
+            productCode
+          );
+        }
 
         const managedSerials =
           serialRows.filter(
@@ -1622,6 +1701,70 @@ Promise<SnapshotResult> {
     }
   );
 
+  // 900 ARA DEPO'da olup mağaza depolarında hiç stoğu olmayan ürünler (ana döngüde yok).
+  // Hataları SADECE araHatalar'a yazılır; detailErrors / safeForMissing etkilenmez.
+  const sadeceAraKodlari =
+    Array.from(
+      araKodlari
+    ).filter(
+      (code) =>
+        !sampleStockByCode.has(
+          code
+        )
+    );
+
+  await mapLimit(
+    sadeceAraKodlari,
+    DETAIL_CONCURRENCY,
+    async (
+      araProductCode
+    ) => {
+      try {
+        const detail:
+          any =
+          await getWingSMProductByCode(
+            araProductCode
+          );
+
+        if (
+          !detail?.success ||
+          !detail?.data
+        ) {
+          araHatalar.push(
+            "ara depo urun " +
+              araProductCode +
+              ": detay bos"
+          );
+
+          return;
+        }
+
+        for (
+          const araImei of
+          araDepoSeriAyikla(
+            detail.data
+              .listSeri
+          )
+        ) {
+          araImeiler.set(
+            araImei,
+            araProductCode
+          );
+        }
+      } catch (error) {
+        araHatalar.push(
+          "ara depo urun " +
+            araProductCode +
+            ": " +
+            (error instanceof
+            Error
+              ? error.message
+              : "detay hatasi")
+        );
+      }
+    }
+  );
+
   for (
     const imei of
     conflictedImeis
@@ -1788,6 +1931,32 @@ Promise<SnapshotResult> {
       ),
 
     rawDepotDiagnostics,
+
+    araDepo: {
+      imeiler:
+        Array.from(
+          araImeiler
+        ).map(
+          ([
+            imei,
+            productCode,
+          ]) => ({
+            imei,
+            productCode,
+          })
+        ),
+
+      // Hem ara depo listesi hem tum ara depo urun detaylari hatasiz okunduysa
+      // (ve mağaza detaylari da hatasizsa) bu turda gorunmeyenler tablodan silinir.
+      tamOkundu:
+        araHatalar.length ===
+          0 &&
+        detailErrors.length ===
+          0,
+
+      hatalar:
+        araHatalar,
+    },
 
     startedAt,
 
@@ -4756,6 +4925,17 @@ export async function POST(
         snapshot,
         actor
       );
+
+    // 900 ARA DEPO (transferde): sadece bilgi tablosu, hata senkronu bozmaz
+    try {
+      await araDepoKaydet(getPool(), snapshot.araDepo.imeiler, snapshot.araDepo.tamOkundu);
+
+      if (snapshot.araDepo.hatalar.length > 0) {
+        console.error("WINGSM_ARA_DEPO_OKUMA_UYARI:", snapshot.araDepo.hatalar.slice(0, 5));
+      }
+    } catch (araError) {
+      console.error("WINGSM_ARA_DEPO_KAYIT_ERROR:", araError);
+    }
 
     // WingSM tek gercek: stokta gorunen ama panelde SOLD kalmis cihazlar her senkronda stoga alinir (hata senkronu bozmaz)
     let wingsmRevive = { geriAlinan: 0, imeiler: [] as string[] };
