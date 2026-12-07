@@ -10,7 +10,7 @@ import { NextRequest } from "next/server";
 import crypto from "crypto";
 
 import { getPool, json } from "@/app/api/wingsm/score-rules/_shared";
-import { otomatikCalistir } from "@/app/lib/n11-yeni/otomatik";
+import { canliAdetYenile, otomatikCalistir } from "@/app/lib/n11-yeni/otomatik";
 import { siparisSenkronla } from "@/app/lib/n11-yeni/siparis";
 
 export const runtime = "nodejs";
@@ -35,11 +35,19 @@ export async function POST(request: NextRequest) {
   const hatalar: string[] = [];
   let siparis: Awaited<ReturnType<typeof siparisSenkronla>> | null = null;
   let otomatik: Awaited<ReturnType<typeof otomatikCalistir>> | null = null;
+  let canli: Awaited<ReturnType<typeof canliAdetYenile>> | null = null;
 
   try {
     siparis = await siparisSenkronla(pool, "otomatik");
   } catch (error) {
     hatalar.push(`Siparişler: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  // Önce N11'in canlı adedini panel kopyasına al, uzlaştırma güncel veriyle karar versin
+  try {
+    canli = await canliAdetYenile(pool);
+  } catch (error) {
+    hatalar.push(`Canlı adet: ${error instanceof Error ? error.message : String(error)}`);
   }
 
   try {
@@ -48,5 +56,5 @@ export async function POST(request: NextRequest) {
     hatalar.push(`Uzlaştırma: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  return json({ success: hatalar.length === 0, siparis, otomatik, hatalar });
+  return json({ success: hatalar.length === 0, siparis, canli, otomatik, hatalar });
 }

@@ -46,10 +46,11 @@ try {
 
   const s = data.siparis || {};
   const o = data.otomatik || {};
+  const c = data.canli || {};
 
   console.log(
     `[N11 YENI CRON] siparis okunan=${s.okunan ?? "-"} yeni=${s.yeni ?? "-"} atanan=${s.atanan ?? "-"} eksik=${s.eksik ?? "-"} iptal=${s.iptalEdilen ?? "-"} | ` +
-      `uzlastirma mod=${o.mod ?? "-"} aday=${o.aday ?? "-"} planlanan=${o.planlanan ?? "-"} yazilan=${o.yazilan ?? "-"}`
+      `canli okunan=${c.okunan ?? "-"} degisen=${c.degisen ?? "-"} hata=${c.hatalar ?? "-"} | uzlastirma mod=${o.mod ?? "-"} aday=${o.aday ?? "-"} planlanan=${o.planlanan ?? "-"} yazilan=${o.yazilan ?? "-"}`
   );
 
   for (const mesaj of [...(data.hatalar || []), ...(s.hatalar || []), ...(o.hatalar || [])]) console.error(`[N11 YENI CRON] ${mesaj}`);

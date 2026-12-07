@@ -15,10 +15,51 @@ import type { Pool } from "pg";
 import { ensureN11YeniTables, islemEkle } from "./anahtar";
 import { n11OtomatikAcik } from "./n11api";
 import { getN11UrunListe, type N11UrunSatir } from "./urunler";
-import { adetYaz } from "./yaz";
+import { adetYaz, urunDurumunuYenile } from "./yaz";
 
 const YAZ_LIMITI = 5;
 const PLAN_TEKRAR_SAAT = 6;
+
+// Panelin N11 adet kopyası saatlik toplu çekimle gelir (bayat olabilir). Bu işlev her dakika N11'in CANLI adedini okuyup
+// kopyayı günceller (N11'e yazmaz): adedi olması gerekenden farklı açık ürünlerin hepsi + diğerlerinin 1/10'u (her ürün ~10 dk'da bir).
+const CANLI_FARKLI_LIMIT = 60;
+const CANLI_DILIM = 10;
+const CANLI_PARALEL = 4;
+
+export type CanliYenileSonuc = { okunan: number; degisen: number; hatalar: number };
+
+export async function canliAdetYenile(pool: Pool): Promise<CanliYenileSonuc> {
+  const acik = (await getN11UrunListe(pool)).urunler.filter((urun) => urun.acik && urun.stokKodu);
+  const dilim = Math.floor(Date.now() / 60_000) % CANLI_DILIM;
+  const secilen = new Map<string, N11UrunSatir>();
+
+  for (const urun of acik.filter((item) => item.n11Adet !== item.hedef).slice(0, CANLI_FARKLI_LIMIT)) secilen.set(urun.urunId, urun);
+
+  [...acik]
+    .sort((a, b) => a.urunId.localeCompare(b.urunId))
+    .forEach((urun, index) => {
+      if (index % CANLI_DILIM === dilim) secilen.set(urun.urunId, urun);
+    });
+
+  const kuyruk = Array.from(secilen.values());
+  const sonuc: CanliYenileSonuc = { okunan: 0, degisen: 0, hatalar: 0 };
+
+  const isci = async () => {
+    for (let urun = kuyruk.shift(); urun; urun = kuyruk.shift()) {
+      try {
+        if (await urunDurumunuYenile(pool, urun.urunId, urun.stokKodu, null)) sonuc.degisen += 1;
+        sonuc.okunan += 1;
+      } catch (error) {
+        sonuc.hatalar += 1;
+        console.error("N11_YENI_CANLI_ADET_ERROR:", urun.urunId, error);
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: CANLI_PARALEL }, isci));
+
+  return sonuc;
+}
 
 export type OtomatikAday = { urunId: string; baslik: string; stokKodu: string; n11Adet: number; hedef: number; fark: number };
 
