@@ -227,6 +227,7 @@ function UrunlerEkrani() {
   const [baglaSecili, setBaglaSecili] = useState<string[]>([]);
   const [baglaYukleniyor, setBaglaYukleniyor] = useState(false);
   const [baglaTani, setBaglaTani] = useState<EklemeTanisi | null>(null);
+  const [baglaAra, setBaglaAra] = useState("");
 
   const anahtarPost = useCallback(async (govde: Record<string, unknown>) => {
     setIslemde(true);
@@ -341,7 +342,7 @@ function UrunlerEkrani() {
     setMesaj("");
 
     try {
-      const response = await fetch(`/api/n11-yeni/ekle?urun=${encodeURIComponent(urun.urunId)}`, { cache: "no-store", credentials: "same-origin" });
+      const response = await fetch(`/api/n11-yeni/ekle?hepsi=1&urun=${encodeURIComponent(urun.urunId)}`, { cache: "no-store", credentials: "same-origin" });
       const payload = await response.json().catch(() => null);
 
       if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
@@ -350,7 +351,7 @@ function UrunlerEkrani() {
 
       setBaglaListe(liste);
       setBaglaTani(payload.tani ?? null);
-      setBaglaSecili(liste.filter((cihaz) => Boolean(sade(cihaz.renk)) && Boolean(gradeKodu(cihaz.grade)) && renkBenzer(cihaz.renk, urun.renk) && gradeBenzer(cihaz.grade, urun.grade)).slice(0, urun.imesizAdet).map((cihaz) => cihaz.imei));
+      setBaglaSecili(liste.filter((cihaz) => cihaz.oneri && Boolean(sade(cihaz.renk)) && Boolean(gradeKodu(cihaz.grade)) && renkBenzer(cihaz.renk, urun.renk) && gradeBenzer(cihaz.grade, urun.grade)).slice(0, urun.imesizAdet).map((cihaz) => cihaz.imei));
     } catch (e: any) {
       setMesaj(e?.message || "Cihazlar okunamadı.");
     } finally {
@@ -361,7 +362,10 @@ function UrunlerEkrani() {
   const baglaOnayla = async (urun: Urun) => {
     if (baglaSecili.length === 0) return;
 
-    const onay = window.confirm(`${baglaSecili.length} IMEI bu ürüne bağlanacak ve IMEI'siz adet ${baglaSecili.length} azalacak.\n"Olması gereken" adet değişmez, N11'e hiçbir şey gönderilmez.\n\nDevam edilsin mi?`);
+    const modelFarkli = baglaListe.filter((cihaz) => baglaSecili.includes(cihaz.imei) && !cihaz.oneri).length;
+    const onay = window.confirm(`${modelFarkli > 0 ? `DİKKAT: Seçilenlerden ${modelFarkli} tanesinin modeli/hafızası bu ürünle uyuşmuyor!
+
+` : ""}${baglaSecili.length} IMEI bu ürüne bağlanacak ve IMEI'siz adet ${baglaSecili.length} azalacak.\n"Olması gereken" adet değişmez, N11'e hiçbir şey gönderilmez.\n\nDevam edilsin mi?`);
 
     if (!onay) return;
 
@@ -743,7 +747,7 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-1 text-[15px] font-black text-slate-900">IMEI&apos;siz adetleri IMEI&apos;ye bağla</div>
                 <div className="mb-3 text-[12px] font-semibold text-slate-500">
-                  Stokta olan, başka N11 ürününe bağlı olmayan ve model/hafızası uyan cihazlar. En fazla {sayi(urun.imesizAdet)} IMEI seçilebilir. Renk ve grade&apos;i kontrol et; uyuşmayanlar sarı görünür (ÇOK İYİ = B Kalite, MÜKEMMEL = A Kalite, İYİ = C Kalite). Rengi ya da gradesi boş olan cihazlar otomatik seçilmez. Bu işlem N11&apos;e hiçbir şey göndermez, &quot;olması gereken&quot; adedi değiştirmez.
+                  Stokta olan ve başka N11 ürününe bağlı olmayan TÜM cihazlar; model/hafızası uyanlar en üstte, uymayanlar kırmızı görünür (aramak için kutuyu kullan). En fazla {sayi(urun.imesizAdet)} IMEI seçilebilir. Renk ve grade&apos;i kontrol et; uyuşmayanlar sarı görünür (ÇOK İYİ = B Kalite, MÜKEMMEL = A Kalite, İYİ = C Kalite). Rengi ya da gradesi boş olan cihazlar otomatik seçilmez. Bu işlem N11&apos;e hiçbir şey göndermez, &quot;olması gereken&quot; adedi değiştirmez.
                 </div>
 
                 {!baglaYukleniyor && baglaTani && (
@@ -768,6 +772,12 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                   <div className="text-[13px] font-semibold text-slate-500">Bu ürüne uyan, bağlanabilir stoklu cihaz bulunamadı.</div>
                 ) : (
                   <>
+                    <input
+                      value={baglaAra}
+                      onChange={(event) => setBaglaAra(event.target.value)}
+                      placeholder="Ara: IMEI, model, renk, grade, mağaza"
+                      className="mb-2 h-9 w-full rounded-lg border border-slate-200 px-3 text-[13px] font-semibold outline-none focus:border-slate-400"
+                    />
                     <div className="max-h-80 overflow-auto rounded-xl border border-slate-100">
                       <table className="w-full text-left text-[13px]">
                         <thead className="sticky top-0 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
@@ -783,7 +793,11 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                           </tr>
                         </thead>
                         <tbody>
-                          {baglaListe.map((cihaz) => {
+                          {baglaListe.filter((cihaz) => {
+                            const aranan = sade(baglaAra);
+
+                            return !aranan || baglaSecili.includes(cihaz.imei) || sade(`${cihaz.imei} ${cihaz.model} ${cihaz.hafiza} ${cihaz.renk} ${cihaz.grade} ${cihaz.depo}`).includes(aranan);
+                          }).slice(0, 600).map((cihaz) => {
                             const isaretli = baglaSecili.includes(cihaz.imei);
                             const renkUyar = renkBenzer(cihaz.renk, urun.renk);
                             const gradeUyar = gradeBenzer(cihaz.grade, urun.grade);
@@ -799,7 +813,7 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                                   />
                                 </td>
                                 <td className="px-3 py-2 font-black text-slate-900">{cihaz.imei}</td>
-                                <td className="px-3 py-2 font-semibold text-slate-700">{[cihaz.model, cihaz.hafiza].filter(Boolean).join(" ")}</td>
+                                <td className={`px-3 py-2 font-semibold ${cihaz.oneri ? "text-slate-700" : "bg-rose-50 text-rose-700"}`}>{[cihaz.model, cihaz.hafiza].filter(Boolean).join(" ")}</td>
                                 <td className={`px-3 py-2 font-semibold ${renkUyar ? "text-slate-700" : "bg-amber-50 text-amber-700"}`}>{cihaz.renk || "-"}</td>
                                 <td className={`px-3 py-2 font-semibold ${gradeUyar ? "text-slate-700" : "bg-amber-50 text-amber-700"}`}>{cihaz.grade || "-"}</td>
                                 <td className="px-3 py-2 font-semibold text-slate-700">{cihaz.pil || "-"}</td>

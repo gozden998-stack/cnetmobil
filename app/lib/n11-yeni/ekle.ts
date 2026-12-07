@@ -97,7 +97,8 @@ async function stoktakiler(pool: Pool, imeiler?: string[]) {
   return sonuc.rows as any[];
 }
 
-export async function eklenebilirCihazlar(pool: Pool, urunId: string): Promise<EklenebilirCihaz[]> {
+// hepsi=true (IMEI bağla): model/hafıza uymayanlar da listelenir (oneri=false), uyanlar en üstte; en çok 5000 cihaz
+export async function eklenebilirCihazlar(pool: Pool, urunId: string, hepsi = false): Promise<EklenebilirCihaz[]> {
   await ensureN11YeniTables(pool);
 
   const urun = (await getN11UrunListe(pool)).urunler.find((item) => item.urunId === urunId);
@@ -125,9 +126,9 @@ export async function eklenebilirCihazlar(pool: Pool, urunId: string): Promise<E
   });
 
   return adaylar
-    .filter((aday) => aday.cihaz.oneri)
-    .sort((a, b) => Number(b.renkUyar) - Number(a.renkUyar) || a.cihaz.imei.localeCompare(b.cihaz.imei))
-    .slice(0, 300)
+    .filter((aday) => hepsi || aday.cihaz.oneri)
+    .sort((a, b) => Number(b.cihaz.oneri) - Number(a.cihaz.oneri) || Number(b.renkUyar) - Number(a.renkUyar) || (hepsi ? `${a.cihaz.model} ${a.cihaz.hafiza}`.localeCompare(`${b.cihaz.model} ${b.cihaz.hafiza}`, "tr") : 0) || a.cihaz.imei.localeCompare(b.cihaz.imei))
+    .slice(0, hepsi ? 5000 : 300)
     .map((aday) => aday.cihaz);
 }
 

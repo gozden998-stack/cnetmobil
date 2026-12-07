@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     if (!urunId) return json({ success: false, error: "Ürün numarası gerekli." }, 400);
 
     const pool = getPool();
-    const cihazlar = await eklenebilirCihazlar(pool, urunId);
+    const cihazlar = await eklenebilirCihazlar(pool, urunId, request.nextUrl.searchParams.get("hepsi") === "1");
     // Teşhis bilgisi (neden az cihaz var); hata verirse liste yine döner
     const tani = await eklemeTanisi(pool, urunId).catch((error) => {
       console.error("N11_YENI_EKLEME_TANISI_ERROR:", error);
