@@ -276,6 +276,22 @@ function UrunlerEkrani() {
     void yukle();
   }, [yukle]);
 
+  // Esc ile detay penceresini kapat
+  useEffect(() => {
+    if (!secili) return;
+
+    const tus = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSecili(null);
+        setDetay(null);
+      }
+    };
+
+    window.addEventListener("keydown", tus);
+
+    return () => window.removeEventListener("keydown", tus);
+  }, [secili]);
+
   const detayAc = useCallback(async (urunId: string, sessiz = false) => {
     setSecili(urunId);
     if (!sessiz) {
@@ -563,6 +579,8 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
   }
 
   // ---------------------------------------------------------------- DETAY
+  let detayPenceresi: React.ReactNode = null;
+
   if (secili) {
     const urun = detay?.urun ?? urunler.find((item) => item.urunId === secili) ?? null;
     const q = imeiArama.trim();
@@ -570,18 +588,17 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
     const hedef = urun?.hedef ?? 0;
     const fark = urun ? urun.n11Adet - hedef : 0;
 
-    return (
-      <div className="space-y-4">
+    const kapat = () => {
+      setSecili(null);
+      setDetay(null);
+    };
+
+    detayPenceresi = (
+      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-3 sm:p-6" onMouseDown={(event) => event.target === event.currentTarget && kapat()}>
+        <div className="my-2 w-full max-w-6xl space-y-4 rounded-2xl bg-slate-50 p-4 shadow-2xl sm:p-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <button
-            type="button"
-            onClick={() => {
-              setSecili(null);
-              setDetay(null);
-            }}
-            className="mb-3 text-[13px] font-bold text-slate-500 hover:text-slate-800"
-          >
-            ‹ Ürünlere dön
+          <button type="button" onClick={kapat} className="mb-3 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-bold text-slate-600 hover:bg-slate-50">
+            ✕ Kapat
           </button>
 
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -921,12 +938,14 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
             </details>
           </>
         )}
+        </div>
       </div>
     );
   }
 
   // ---------------------------------------------------------------- LİSTE
   return (
+    <>
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-[20px] font-black text-slate-900">N11 Ürünleri</div>
@@ -1100,6 +1119,8 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
         </div>
       </div>
     </div>
+    {detayPenceresi}
+    </>
   );
 }
 
