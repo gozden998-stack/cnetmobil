@@ -63,6 +63,7 @@ type Cihaz = {
   kaynaklar: ("GUNCEL_KOD" | "ESKI_KOD" | "HAVUZ_LISTESI" | "PANEL")[];
 };
 
+type EklemeTanisi = { modelUyan: number; serbest: number; buUrune: number; baskaUrune: number; baskaUrunler: { urunId: string; baslik: string; adet: number }[]; talepte: number; diger: number };
 type EklenebilirCihaz = { imei: string; marka: string; model: string; hafiza: string; renk: string; grade: string; garanti: string; pil: string; depo: string; oneri: boolean };
 
 type Plan = { urunId: string; baslik: string; stokKodu: string; n11Adet: number; hedef: number; fark: number; yazilabilir: boolean; sebep: string | null; yazmaAcik: boolean };
@@ -130,12 +131,42 @@ function kopyala(value: string) {
 
 const beklenen = (urun: Urun) => urun.hedef;
 
-// Renk / grade metinleri benzer mi (boşsa karşılaştırma yapma; biri diğerini içeriyorsa benzer)
-const benzer = (a: string, b: string) => {
-  const x = (a || "").toLocaleLowerCase("tr-TR").replace(/[^a-z0-9ığüşöç]/g, "");
-  const y = (b || "").toLocaleLowerCase("tr-TR").replace(/[^a-z0-9ığüşöç]/g, "");
+// Türkçe karakterleri sadeleştir (GECE YARISI = Gece Yarısı)
+const sade = (value: string) =>
+  (value || "")
+    .toLocaleUpperCase("tr-TR")
+    .replace(/İ/g, "I")
+    .replace(/Ş/g, "S")
+    .replace(/Ğ/g, "G")
+    .replace(/Ü/g, "U")
+    .replace(/Ö/g, "O")
+    .replace(/Ç/g, "C")
+    .replace(/[^A-Z0-9]/g, "");
+
+// Grade adları: MÜKEMMEL = A (A Kalite), ÇOK İYİ = B (B Kalite), İYİ = C (C Kalite)
+const gradeKodu = (value: string) => {
+  const x = sade(value);
+
+  if (!x) return "";
+  if (x === "A" || x === "AKALITE" || x.includes("MUKEMMEL")) return "A";
+  if (x === "B" || x === "BKALITE" || x.includes("COKIYI")) return "B";
+  if (x === "C" || x === "CKALITE" || x === "IYI") return "C";
+
+  return x;
+};
+
+// Boş değer = bilinmiyor (uyarı verme); dolu ise eşit olmalı
+const renkBenzer = (a: string, b: string) => {
+  const x = sade(a);
+  const y = sade(b);
 
   return !x || !y || x.includes(y) || y.includes(x);
+};
+const gradeBenzer = (a: string, b: string) => {
+  const x = gradeKodu(a);
+  const y = gradeKodu(b);
+
+  return !x || !y || x === y;
 };
 const farkOf = (urun: Urun) => urun.n11Adet - beklenen(urun);
 
@@ -194,6 +225,7 @@ function UrunlerEkrani() {
   const [baglaListe, setBaglaListe] = useState<EklenebilirCihaz[]>([]);
   const [baglaSecili, setBaglaSecili] = useState<string[]>([]);
   const [baglaYukleniyor, setBaglaYukleniyor] = useState(false);
+  const [baglaTani, setBaglaTani] = useState<EklemeTanisi | null>(null);
 
   const anahtarPost = useCallback(async (govde: Record<string, unknown>) => {
     setIslemde(true);
@@ -288,6 +320,7 @@ function UrunlerEkrani() {
     setBaglaYukleniyor(true);
     setBaglaListe([]);
     setBaglaSecili([]);
+    setBaglaTani(null);
     setMesaj("");
 
     try {
@@ -299,7 +332,8 @@ function UrunlerEkrani() {
       const liste: EklenebilirCihaz[] = Array.isArray(payload.cihazlar) ? payload.cihazlar : [];
 
       setBaglaListe(liste);
-      setBaglaSecili(liste.filter((cihaz) => benzer(cihaz.renk, urun.renk) && benzer(cihaz.grade, urun.grade)).slice(0, urun.imesizAdet).map((cihaz) => cihaz.imei));
+      setBaglaTani(payload.tani ?? null);
+      setBaglaSecili(liste.filter((cihaz) => Boolean(sade(cihaz.renk)) && Boolean(gradeKodu(cihaz.grade)) && renkBenzer(cihaz.renk, urun.renk) && gradeBenzer(cihaz.grade, urun.grade)).slice(0, urun.imesizAdet).map((cihaz) => cihaz.imei));
     } catch (e: any) {
       setMesaj(e?.message || "Cihazlar okunamadı.");
     } finally {
@@ -688,8 +722,24 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-1 text-[15px] font-black text-slate-900">IMEI&apos;siz adetleri IMEI&apos;ye bağla</div>
                 <div className="mb-3 text-[12px] font-semibold text-slate-500">
-                  Stokta olan, başka N11 ürününe bağlı olmayan ve model/hafızası uyan cihazlar. En fazla {sayi(urun.imesizAdet)} IMEI seçilebilir. Renk ve grade&apos;i kontrol et; uyuşmayanlar sarı görünür. Bu işlem N11&apos;e hiçbir şey göndermez, &quot;olması gereken&quot; adedi değiştirmez.
+                  Stokta olan, başka N11 ürününe bağlı olmayan ve model/hafızası uyan cihazlar. En fazla {sayi(urun.imesizAdet)} IMEI seçilebilir. Renk ve grade&apos;i kontrol et; uyuşmayanlar sarı görünür (ÇOK İYİ = B Kalite, MÜKEMMEL = A Kalite, İYİ = C Kalite). Rengi ya da gradesi boş olan cihazlar otomatik seçilmez. Bu işlem N11&apos;e hiçbir şey göndermez, &quot;olması gereken&quot; adedi değiştirmez.
                 </div>
+
+                {!baglaYukleniyor && baglaTani && (
+                  <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[12px] font-semibold text-slate-600">
+                    <div className="mb-1 font-black text-slate-800">Bu modelde ({sayi(baglaTani.modelUyan)} cihaz) dağılım</div>
+                    <div>Listede görünen (stokta, bağlı değil): <b>{sayi(baglaTani.serbest)}</b></div>
+                    <div>Zaten bu ürüne bağlı: <b>{sayi(baglaTani.buUrune)}</b></div>
+                    <div>Başka N11 ürünlerine bağlı: <b>{sayi(baglaTani.baskaUrune)}</b></div>
+                    {baglaTani.baskaUrunler.map((item) => (
+                      <div key={item.urunId} className="pl-4 text-slate-500">
+                        · {item.baslik} — {sayi(item.adet)} cihaz
+                      </div>
+                    ))}
+                    <div>Talepte (bayi talebi, bağlanamaz): <b>{sayi(baglaTani.talepte)}</b></div>
+                    <div>Diğer durumlar (kayıp / transfer vb.): <b>{sayi(baglaTani.diger)}</b></div>
+                  </div>
+                )}
 
                 {baglaYukleniyor ? (
                   <div className="text-[13px] font-semibold text-slate-500">Cihazlar okunuyor…</div>
@@ -714,8 +764,8 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                         <tbody>
                           {baglaListe.map((cihaz) => {
                             const isaretli = baglaSecili.includes(cihaz.imei);
-                            const renkUyar = benzer(cihaz.renk, urun.renk);
-                            const gradeUyar = benzer(cihaz.grade, urun.grade);
+                            const renkUyar = renkBenzer(cihaz.renk, urun.renk);
+                            const gradeUyar = gradeBenzer(cihaz.grade, urun.grade);
 
                             return (
                               <tr key={cihaz.imei} className="border-t border-slate-100">

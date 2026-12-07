@@ -9,7 +9,7 @@
 import { NextRequest } from "next/server";
 
 import { getPool, json, requireAdminSession } from "@/app/api/wingsm/score-rules/_shared";
-import { cihazEkle, eklenebilirCihazlar } from "@/app/lib/n11-yeni/ekle";
+import { cihazEkle, eklemeTanisi, eklenebilirCihazlar } from "@/app/lib/n11-yeni/ekle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +25,16 @@ export async function GET(request: NextRequest) {
 
     if (!urunId) return json({ success: false, error: "Ürün numarası gerekli." }, 400);
 
-    return json({ success: true, cihazlar: await eklenebilirCihazlar(getPool(), urunId) });
+    const pool = getPool();
+    const cihazlar = await eklenebilirCihazlar(pool, urunId);
+    // Teşhis bilgisi (neden az cihaz var); hata verirse liste yine döner
+    const tani = await eklemeTanisi(pool, urunId).catch((error) => {
+      console.error("N11_YENI_EKLEME_TANISI_ERROR:", error);
+
+      return null;
+    });
+
+    return json({ success: true, cihazlar, tani });
   } catch (error) {
     console.error("N11_YENI_EKLE_ERROR:", error);
 

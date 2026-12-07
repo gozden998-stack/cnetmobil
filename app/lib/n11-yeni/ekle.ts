@@ -33,6 +33,22 @@ const normal = (value: unknown) =>
     .replace(/ı/g, "i")
     .replace(/[^a-z0-9]/g, "");
 
+type UrunKimlik = { baslik: string; model: string; hafiza: string };
+
+// Stok kaydı ürünle model + hafıza olarak örtüşüyor mu (öneri ve teşhis aynı kuralı kullanır)
+function modelHafizaUyar(urun: UrunKimlik, row: any) {
+  const baslik = normal(`${urun.baslik} ${urun.model}`);
+  const hafiza = normal(urun.hafiza).replace(/gb$/, "");
+  const model = normal(row.model);
+  const bellek = normal(row.memory).replace(/gb$/, "");
+  // Üründe model bilgisi varsa birebir eşleşme (iPhone 13 / iPhone 13 Pro karışmasın); yoksa başlıkta geçmesi yeterli
+  const urunModel = normal(urun.model);
+  const modelUyar = model.length >= 3 && (urunModel ? model === urunModel : baslik.includes(model));
+  const hafizaUyar = !hafiza || !bellek || hafiza === bellek;
+
+  return modelUyar && hafizaUyar;
+}
+
 async function stoktakiler(pool: Pool, imeiler?: string[]) {
   const sonuc = await pool.query(
     `SELECT sd.imei, sd.brand, sd.model, sd.memory, sd.color, sd.grade, sd.warranty, sd.battery_percent, sd.current_branch_code
@@ -41,7 +57,7 @@ async function stoktakiler(pool: Pool, imeiler?: string[]) {
        AND NOT EXISTS (SELECT 1 FROM public.n11_yeni_cihazlar c WHERE c.imei = sd.imei)
        ${imeiler ? "AND sd.imei = ANY($1::text[])" : ""}
      ORDER BY sd.model, sd.memory, sd.color, sd.imei
-     ${imeiler ? "" : "LIMIT 3000"}`,
+     ${imeiler ? "" : "LIMIT 30000"}`,
     imeiler ? [imeiler] : []
   );
 
@@ -169,4 +185,70 @@ export async function cihazBagla(pool: Pool, urunId: string, imeiler: string[], 
   if (sonuc.eklenen.length > 0) await imesizAdetKaydet(pool, urunId, kalan, kullanici);
 
   return { baglanan: sonuc.eklenen, atlanan: sonuc.atlanan, imesizAdet: sonuc.eklenen.length > 0 ? kalan : urun.imesizAdet, hedef: urun.hedef };
+}
+
+export type EklemeTanisi = {
+  // Stok kaydında model + hafıza bu ürünle örtüşen toplam cihaz (satılmışlar hariç)
+  modelUyan: number;
+  // Listede görünen: stokta, hiçbir N11 ürününe bağlı değil
+  serbest: number;
+  // Zaten bu N11 ürününe bağlı
+  buUrune: number;
+  // Başka N11 ürünlerine bağlı (en çok cihazı olan ürünler)
+  baskaUrune: number;
+  baskaUrunler: { urunId: string; baslik: string; adet: number }[];
+  // Talepte (bayi talebi, depoda) - listeye alınmaz, bağlanamaz
+  talepte: number;
+  // Kayıp / transfer / diğer durumlar
+  diger: number;
+};
+
+// "Neden listede az cihaz var" teşhisi: model/hafıza uyan cihazların nereye dağıldığını sayar (yalnız okur)
+export async function eklemeTanisi(pool: Pool, urunId: string): Promise<EklemeTanisi> {
+  await ensureN11YeniTables(pool);
+
+  const liste = (await getN11UrunListe(pool)).urunler;
+  const urun = liste.find((item) => item.urunId === urunId);
+
+  if (!urun) throw new Error("Bu N11 ürünü bulunamadı.");
+
+  const satirlar = (
+    await pool.query(
+      `SELECT sd.imei, sd.model, sd.memory, sd.status, sd.wing_status, c.urun_id
+       FROM public.stock_devices sd
+       LEFT JOIN public.n11_yeni_cihazlar c ON c.imei = sd.imei
+       WHERE sd.imei ~ '^[0-9]{15}$' AND sd.status <> 'SOLD'`
+    )
+  ).rows as any[];
+
+  const tani: EklemeTanisi = { modelUyan: 0, serbest: 0, buUrune: 0, baskaUrune: 0, baskaUrunler: [], talepte: 0, diger: 0 };
+  const baskaSayac = new Map<string, number>();
+  const gorulen = new Set<string>();
+
+  for (const row of satirlar) {
+    const imei = String(row.imei);
+
+    if (gorulen.has(imei) || !modelHafizaUyar(urun, row)) continue;
+
+    gorulen.add(imei);
+    tani.modelUyan += 1;
+
+    const bagliUrun = row.urun_id ? String(row.urun_id) : "";
+    const stoklu = String(row.wing_status) === "IN_STOCK";
+
+    if (bagliUrun === urunId) tani.buUrune += 1;
+    else if (bagliUrun) {
+      tani.baskaUrune += 1;
+      baskaSayac.set(bagliUrun, (baskaSayac.get(bagliUrun) ?? 0) + 1);
+    } else if (String(row.status) === "AVAILABLE" && stoklu) tani.serbest += 1;
+    else if (String(row.status) === "REQUESTED" && stoklu) tani.talepte += 1;
+    else tani.diger += 1;
+  }
+
+  tani.baskaUrunler = Array.from(baskaSayac.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([id, adet]) => ({ urunId: id, baslik: liste.find((item) => item.urunId === id)?.baslik ?? id, adet }));
+
+  return tani;
 }
