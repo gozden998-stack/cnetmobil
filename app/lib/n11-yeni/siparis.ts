@@ -249,46 +249,6 @@ export async function siparisListesi(pool: Pool, gun = SENKRON_GUN): Promise<Sip
   });
 }
 
-// ------------------------------------------------------------------ IMEİ DEĞİŞTİRME (yalnız panel tablosu, N11'e yazmaz)
-
-export async function imeiDegistir(pool: Pool, orderLineId: string, eskiImei: string, yeniImei: string, kullanici: string) {
-  await ensureN11YeniTables(pool);
-
-  if (!/^\d+$/.test(orderLineId) || !/^\d{15}$/.test(eskiImei) || !/^\d{15}$/.test(yeniImei)) throw new Error("Geçersiz sipariş kalemi ya da IMEI.");
-  if (eskiImei === yeniImei) throw new Error("Yeni IMEI eskisiyle aynı.");
-
-  const satir = (await pool.query(`SELECT urun_id, durum FROM public.n11_yeni_siparisler WHERE order_line_id = $1`, [orderLineId])).rows[0];
-
-  if (!satir) throw new Error("Sipariş kalemi bulunamadı.");
-  if (!ATANABILIR.has(text(satir.durum))) throw new Error("Yalnız onay bekleyen (Created) ya da hazırlanan (Picking) siparişin IMEI'si değiştirilebilir.");
-
-  const adaylar = await atanabilirImeiler(pool, text(satir.urun_id));
-
-  if (!adaylar.some((aday) => aday.imei === yeniImei)) throw new Error("Bu IMEI bu ürüne bağlı, açık ve stokta değil ya da başka siparişe atanmış.");
-
-  const client = await pool.connect();
-
-  try {
-    await client.query("BEGIN");
-
-    const eski = await client.query(`UPDATE public.n11_yeni_atamalar SET durum = 'DEGISTI', updated_at = now() WHERE order_line_id = $1 AND imei = $2 AND durum = 'ATANDI'`, [orderLineId, eskiImei]);
-
-    if (!eski.rowCount) throw new Error("Eski IMEI bu siparişe atanmış görünmüyor.");
-
-    await client.query(`INSERT INTO public.n11_yeni_atamalar (order_line_id, imei, durum, created_by) VALUES ($1, $2, 'ATANDI', $3)`, [orderLineId, yeniImei, kullanici]);
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
-
-  // Yeni atanan cihazın İdefix ilanı da kapansın (eski IMEI'nin ilanı açık kalır: cihaz stokta duruyor)
-  await enqueueChannelClose(pool, [yeniImei], ["IDEFIX"], "N11_YENI_ORDER");
-  kickChannelCloseQueue(pool);
-}
-
 // ------------------------------------------------------------------ ONAY (N11'e YAZAR, varsayılan kapalı)
 
 export type SiparisOnaySonucu = { lineId: string; basarili: boolean; mesaj: string };

@@ -1,7 +1,7 @@
 "use client";
 
 // CNETMOBIL - "N11 (Yeni)" Siparişler (yönetici)
-// N11 siparişleri, otomatik atanan IMEI'ler, IMEI değiştirme, Excel indirme ve (kapalıysa devre dışı) N11'de onaylama.
+// N11 siparişleri, otomatik atanan IMEI'ler, Excel indirme ve (kapalıysa devre dışı) N11'de onaylama.
 // Müşteri için yalnız ad ve şehir gösterilir. N11 anlaşmalı kargo: takip bilgisi N11'den gelir.
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -87,11 +87,6 @@ export default function N11Siparisler() {
   const [imeiFiltre, setImeiFiltre] = useState<"hepsi" | "atanmamis" | "atanmis" | "wingsm">("hepsi");
   const [secilen, setSecilen] = useState<Set<string>>(new Set());
 
-  // IMEI değiştirme: hangi kalem/IMEI için açık, adaylar ve seçim
-  const [degisen, setDegisen] = useState<{ orderLineId: string; eskiImei: string; urunId: string } | null>(null);
-  const [adaylar, setAdaylar] = useState<string[]>([]);
-  const [yeniImei, setYeniImei] = useState("");
-
   const yukle = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -144,33 +139,6 @@ export default function N11Siparisler() {
           sonuc.hatalar?.length ? ` Uyarı: ${sonuc.hatalar.join(" | ")}` : ""
         }`
       );
-      await yukle();
-    }
-  };
-
-  const degistirAc = async (siparis: Siparis, eskiImei: string) => {
-    setDegisen({ orderLineId: siparis.orderLineId, eskiImei, urunId: siparis.urunId });
-    setYeniImei("");
-    setAdaylar([]);
-
-    try {
-      const response = await fetch(`/api/n11-yeni/siparisler?adaylar=${encodeURIComponent(siparis.urunId)}`, { cache: "no-store", credentials: "same-origin" });
-      const payload = await response.json().catch(() => null);
-
-      if (payload?.success) setAdaylar((payload.adaylar as { imei: string }[]).map((aday) => aday.imei));
-    } catch {
-      setAdaylar([]);
-    }
-  };
-
-  const degistirKaydet = async () => {
-    if (!degisen || !yeniImei) return;
-
-    const sonuc = await post({ action: "imeiDegistir", orderLineId: degisen.orderLineId, eskiImei: degisen.eskiImei, yeniImei });
-
-    if (sonuc) {
-      setMesaj("IMEI değiştirildi.");
-      setDegisen(null);
       await yukle();
     }
   };
@@ -384,35 +352,11 @@ export default function N11Siparisler() {
                               <Etiket className={uyari ? "bg-amber-50 text-amber-700" : imei.durum === "STOKTA" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}>
                                 {uyari ? "WingSM satışı girilmedi" : imei.durumAciklama}
                               </Etiket>
-                              {["Created", "Picking"].includes(siparis.durum) && (
-                                <button type="button" onClick={() => void degistirAc(siparis, imei.imei)} className="text-[12px] font-bold text-violet-700 hover:underline">
-                                  Değiştir
-                                </button>
-                              )}
                             </div>
                           );
                         })}
                         {siparis.eksik > 0 && <Etiket className="bg-rose-50 text-rose-700">{siparis.eksik} adet için IMEI atanamadı</Etiket>}
                         {siparis.imeiler.length === 0 && siparis.eksik === 0 && <span className="text-[12px] font-semibold text-slate-400">-</span>}
-
-                        {degisen && degisen.orderLineId === siparis.orderLineId && (
-                          <div className="mt-1 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
-                            <select value={yeniImei} onChange={(event) => setYeniImei(event.target.value)} className="h-9 rounded-lg border border-slate-200 px-2 font-mono text-[12px] font-semibold">
-                              <option value="">Yeni IMEI seç ({adaylar.length} uygun)</option>
-                              {adaylar.map((aday) => (
-                                <option key={aday} value={aday}>
-                                  {aday}
-                                </option>
-                              ))}
-                            </select>
-                            <button type="button" disabled={islemde || !yeniImei} onClick={() => void degistirKaydet()} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-black text-white disabled:opacity-40">
-                              Kaydet
-                            </button>
-                            <button type="button" onClick={() => setDegisen(null)} className="text-[12px] font-bold text-slate-500">
-                              Vazgeç
-                            </button>
-                          </div>
-                        )}
                       </div>
                     </td>
                     <td className="px-3 py-3">
