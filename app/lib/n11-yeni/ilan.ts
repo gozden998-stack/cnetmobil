@@ -266,6 +266,39 @@ async function kullanilanKataloglar(pool: Pool): Promise<Set<string>> {
   return new Set(sonuc.rows.map((row: any) => String(row.id ?? "")).filter(Boolean));
 }
 
+// Model eşleşmesi kelime bazlı: "Galaxy S24 FE" / "iPhone 11" başlıktaki kelimelerle karşılaştırılır; Pro/Max/Plus/Mini/Ultra/FE gibi
+// ayırt edici kelimeler iki tarafta aynı olmalı (iPhone 11 ile iPhone 11 Pro karışmasın). Sıra ve ara sözcükler (5G, Apple) önemsenmez.
+const MODEL_AYIRICI = new Set(["pro", "max", "plus", "mini", "ultra", "fe", "se", "lite", "edge", "flip", "fold", "air", "neo"]);
+
+function modelKelimeleri(metin: string): string[] {
+  return String(metin ?? "")
+    .replace(/[+]/g, " plus ")
+    .split(/[\s\-_/()]+/)
+    .map((parca) => norm(parca))
+    .filter(Boolean);
+}
+
+export function katalogModelUyar(model: string, baslik: string): boolean {
+  const modelN = norm(model);
+  const baslikN = norm(baslik);
+
+  if (modelN === "") return false;
+
+  const modelKel = modelKelimeleri(model);
+  const baslikKel = modelKelimeleri(baslik);
+  const baslikKumesi = new Set(baslikKel);
+
+  if (modelKel.length > 0 && modelKel.every((kelime) => baslikKumesi.has(kelime))) {
+    const ayirici = (kelimeler: string[]) => kelimeler.filter((kelime) => MODEL_AYIRICI.has(kelime)).sort().join(",");
+
+    // Başlıkta fazladan ayırt edici kelime varsa (Pro, Max...) farklı modeldir
+    return ayirici(modelKel) === ayirici(baslikKel);
+  }
+
+  // Eski davranış: bitişik yazım içinde geçiyorsa uyar (ör. "iphone11" / "S24FE")
+  return baslikN.includes(modelN);
+}
+
 async function katalogAramasi(basliklar: string[], marka: string, kategoriId: number): Promise<{ katalogId: string; kategoriId: string; baslik: string; usc: string }[]> {
   const isler = [
     ...basliklar.map((baslik) => ({ baslik, marka })),
@@ -347,7 +380,7 @@ export async function katalogAra(pool: Pool, v: Varyant): Promise<{ adaylar: Kat
   const adaylar: KatalogAdayi[] = bulunanlar.map((urun) => {
     const baslikN = norm(urun.baslik);
     const eslesme = {
-      model: modelN !== "" && baslikN.includes(modelN),
+      model: katalogModelUyar(model, urun.baslik),
       hafiza: hafizaN !== "" && baslikN.includes(hafizaN),
       renk: renkN !== "" && baslikN.includes(renkN),
       grade: gradeN !== "" && baslikN.includes(gradeN),

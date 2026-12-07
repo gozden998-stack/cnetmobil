@@ -208,6 +208,8 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
   const ilanAc = async () => {
     if (!plan?.gecerli) return;
 
+    if (secilenKatalog && !secilenKatalog.eslesme.model && !window.confirm(`DİKKAT: Seçtiğin katalog ürününün adı cihazın modeliyle uyuşmuyor görünüyor.\n\nCihaz: ${plan.baslik}\nKatalog: ${secilenKatalog.baslik}\n\nDoğru ürün olduğundan emin misin?`)) return;
+
     if (!window.confirm(`${plan.baslik}\n\nSatış fiyatı ₺${plan.sku?.salePrice}, stok kodu (IMEI) ${plan.sku?.stockCode}.\nBu ilan N11'de AÇILACAK. Onaylıyor musun?`)) return;
 
     const sonuc = await post({ action: "ac", ...girdi() });
@@ -331,7 +333,7 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
                   <table className="w-full text-[13px]">
                     <tbody>
                       {adaylar.map((aday) => {
-                        const secilemez = aday.kullanilmis || !aday.yenilenmis || !aday.eslesme.model;
+                        const secilemez = aday.kullanilmis || !aday.yenilenmis;
 
                         return (
                           <tr key={aday.katalogId} className={`border-t border-slate-100 first:border-t-0 ${secilemez ? "opacity-60" : ""}`}>
@@ -347,7 +349,7 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
                                 {aday.hatirlanan && <Etiket className="bg-violet-50 text-violet-700">Daha önce seçildi</Etiket>}
                                 {aday.kullanilmis && <Etiket className="bg-rose-50 text-rose-700">Mağazada kullanılıyor</Etiket>}
                                 {!aday.yenilenmis && <Etiket className="bg-rose-50 text-rose-700">Yenilenmiş değil</Etiket>}
-                                {!aday.eslesme.model && <Etiket className="bg-rose-50 text-rose-700">Model farklı</Etiket>}
+                                {!aday.eslesme.model && <Etiket className="bg-amber-50 text-amber-700">Model farklı (kontrol et)</Etiket>}
                                 {aday.eslesme.renk && <Etiket className="bg-emerald-50 text-emerald-700">Renk</Etiket>}
                                 {aday.eslesme.hafiza && <Etiket className="bg-emerald-50 text-emerald-700">Hafıza</Etiket>}
                                 {aday.eslesme.grade && <Etiket className="bg-emerald-50 text-emerald-700">Grade</Etiket>}
