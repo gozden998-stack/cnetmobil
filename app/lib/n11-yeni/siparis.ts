@@ -89,7 +89,10 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secen
     let paketler: any[] = [];
 
     try {
-      paketler = await n11PaketleriGetir(durum, simdi - gunSayisi * GUN_MS, simdi);
+      // Henüz kargoya verilmemiş (onay bekleyen / hazırlanan) siparişler 7 günden eski olsa da kaçmasın: N11'in en geniş aralığı (30 gün)
+      const durumGun = ATANABILIR.has(durum) ? 30 : gunSayisi;
+
+      paketler = await n11PaketleriGetir(durum, simdi - durumGun * GUN_MS, simdi);
     } catch (error) {
       sonuc.hatalar.push(error instanceof Error ? error.message : String(error));
       continue;
