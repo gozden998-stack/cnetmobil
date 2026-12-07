@@ -9,6 +9,8 @@ import type { Pool } from "pg";
 
 import { getChannelStatusForImeis, type ImeiKanallari, type KanalKodu } from "./online/channel-status";
 import { ensureBtkTable } from "./garantili/btk";
+import { devralindi, getAnahtarDurumu } from "./n11-yeni/anahtar";
+import { getN11UrunListe, stokDurumHaritasi } from "./n11-yeni/urunler";
 
 export const GRADE_SIRASI = ["MÜKEMMEL", "ÇOK İYİ", "İYİ", "OUTLET"] as const;
 export const KANALLAR: KanalKodu[] = ["N11", "IDEFIX", "IKAS", "GARANTILI"];
@@ -41,7 +43,8 @@ export type GradeOzet = {
 export type DepoOzet = { depo: string; toplam: number; uygun: number; uygunDegil: number; sorgulanmamis: number; onlineAcik: number; gradeler: Record<string, number> };
 
 // N11'de satışta görünen ilanların stokla uyumu (adet != cihaz farkını açıklar)
-export type N11StokDisi = { imei: string; baslik: string; adet: number; cihazDurumu: string };
+// islem: OTOMATİK KAPANACAK (adet 1, stok kodu IMEI, WingSM'de de yok: dakikalık tarama N11'de kapatır) | ELLE BAK
+export type N11StokDisi = { imei: string; baslik: string; adet: number; cihazDurumu: string; urunId: string; islem: string };
 
 // N11 IMEI tutmaz: ilanda tek stok kodu (son girilen IMEI) + adet vardır. IMEI'yi ancak
 // stok kodundan ya da ilanın availableImeis listesinden biliriz; adetin geri kalanı IMEI'sizdir.
@@ -53,11 +56,16 @@ export type N11Ozet = {
   // IMEI'li adetin stok durumu
   imeliStokta: number;
   imeliTalepte: number;
+  // WingSM ara depoda (transferde): N11 hedef adedine dahil
+  imeliYolda: number;
   imeliStokDisi: number;
   imeliKayitsiz: number;
   // IMEI'si bilinmeyen adet (N11 adedi - bilinen IMEI) ve bu adetlerin geldiği ilan sayısı
   imesizAdet: number;
   imesizIlan: number;
+  // N11 (Yeni) "olması gereken" toplam adet ve N11 adedi bundan farklı olan açık ürün sayısı
+  hedefAdet: number;
+  farkliUrun: number;
   // Stokta olmayıp N11'de açık IMEI'ler (talepte olanlar hariç)
   stokDisiListe: N11StokDisi[];
 };
@@ -199,10 +207,21 @@ export async function getStokRapor(pool: Pool): Promise<StokRapor> {
     Object.assign(kanallar, await getChannelStatusForImeis(pool, imeis.slice(i, i + CHUNK)));
   }
 
+  // N11 bilgisi N11 (Yeni) sisteminden: IMEI, N11'de açık bir ürüne bağlıysa açık sayılır (hata verirse eski ilan kayıtları kalır)
+  let n11Yeni: N11YeniRapor | null = null;
+
+  try {
+    n11Yeni = await getN11YeniRapor(pool);
+  } catch (error) {
+    console.error("STOK RAPOR N11 YENI ERROR:", error);
+  }
+
   const rows: RaporSatir[] = stock.rows.map((row: any) => {
     const imei = String(row.imei);
     const status = kanallar[imei];
     const durumlar = KANALLAR.map((kod) => status?.[kod]?.durum ?? "YOK");
+
+    if (n11Yeni) durumlar[0] = n11Yeni.acikImeiler.has(imei) ? "ACIK" : "YOK";
 
     return {
       grade: normalizeGrade(row.grade),
@@ -221,112 +240,91 @@ export async function getStokRapor(pool: Pool): Promise<StokRapor> {
 
   const rapor = buildRapor(rows);
 
-  // N11 uyum özeti rapora ek bilgidir; hata verirse rapor yine açılır.
-  try {
-    rapor.n11 = await getN11Ozet(pool);
-  } catch (error) {
-    console.error("STOK RAPOR N11 OZET ERROR:", error);
-  }
+  // N11 uyum özeti rapora ek bilgidir
+  rapor.n11 = n11Yeni?.ozet ?? null;
 
   return rapor;
 }
 
-// Online ekranındaki "satışta" tanımıyla aynı: N11 ürün kodu var, SYNCED, Active, On_Sale, adet > 0
-const N11_ACIK_WHERE = `
-  l.channel = 'N11'
-  AND l.external_product_id IS NOT NULL
-  AND l.sync_status = 'SYNCED'
-  AND UPPER(COALESCE(l.product_status, '')) = 'ACTIVE'
-  AND UPPER(COALESCE(l.sale_status, '')) = 'ON_SALE'
-  AND COALESCE(l.quantity, 0) > 0
-`;
+type N11YeniRapor = { ozet: N11Ozet; acikImeiler: Set<string> };
 
-// IMEI bazlı açık adet: availableImeis listesi (varsa) yoksa stok kodu IMEI ise o. Kalan adet IMEI'siz sayılır.
-const N11_IMEI_CTE = `
-  acik AS (
-    SELECT l.id,
-           COALESCE(l.quantity, 0)::int AS q,
-           l.external_stock_code AS kod,
-           COALESCE(NULLIF(l.title, ''), TRIM(CONCAT_WS(' ', l.brand, l.model, l.memory, l.color))) AS baslik,
-           CASE WHEN jsonb_typeof(l.raw_data -> 'availableImeis') = 'array' THEN l.raw_data -> 'availableImeis' ELSE '[]'::jsonb END AS liste
-    FROM public.online_listings l
-    WHERE ${N11_ACIK_WHERE}
-  ),
-  havuz AS (
-    SELECT a.id, x.imei
-    FROM acik a, jsonb_array_elements_text(a.liste) AS x(imei)
-    WHERE x.imei ~ '^[0-9]{15}$'
-  ),
-  imeiler AS (
-    SELECT id, imei FROM havuz
-    UNION
-    SELECT a.id, a.kod FROM acik a
-    WHERE a.kod ~ '^[0-9]{15}$' AND NOT EXISTS (SELECT 1 FROM havuz h WHERE h.id = a.id)
-  ),
-  durum AS (
-    SELECT i.id, i.imei, d.status, d.wing_status
-    FROM imeiler i
-    LEFT JOIN LATERAL (
-      SELECT sd.status, sd.wing_status
-      FROM public.stock_devices sd
-      WHERE sd.imei = i.imei
-      ORDER BY (sd.status = 'AVAILABLE' AND sd.wing_status = 'IN_STOCK') DESC, sd.id DESC
-      LIMIT 1
-    ) d ON true
-  ),
-  bilinen AS (
-    SELECT id, count(*)::int AS n FROM imeiler GROUP BY id
-  )
-`;
+// N11 (Yeni) ekranıyla aynı veri: açık ürünler, bağlı (anahtarı açık) IMEI'ler, IMEI'siz adetler ve olması gereken adet.
+// Devralınan üründe IMEI'ler anahtar tablosundan, devralınmamış üründe N11 ilan kayıtlarından (stok kodu / havuz listesi) gelir.
+async function getN11YeniRapor(pool: Pool): Promise<N11YeniRapor> {
+  const liste = await getN11UrunListe(pool);
+  const anahtar = await getAnahtarDurumu(pool);
+  const acikUrunler = liste.urunler.filter((urun) => urun.acik);
 
-export async function getN11Ozet(pool: Pool): Promise<N11Ozet> {
-  const ozet = await pool.query(
-    `WITH ${N11_IMEI_CTE}
-     SELECT
-       (SELECT count(*) FROM acik)::int AS acik_ilan,
-       (SELECT COALESCE(sum(q), 0) FROM acik)::int AS acik_adet,
-       count(*)::int AS imeli,
-       (count(*) FILTER (WHERE status = 'AVAILABLE' AND wing_status = 'IN_STOCK'))::int AS stokta,
-       (count(*) FILTER (WHERE status = 'REQUESTED'))::int AS talepte,
-       (count(*) FILTER (WHERE status IS NULL))::int AS kayitsiz,
-       (SELECT COALESCE(sum(GREATEST(a.q - COALESCE(b.n, 0), 0)), 0) FROM acik a LEFT JOIN bilinen b ON b.id = a.id)::int AS imesiz_adet,
-       (SELECT count(*) FROM acik a LEFT JOIN bilinen b ON b.id = a.id WHERE a.q > COALESCE(b.n, 0))::int AS imesiz_ilan
-     FROM durum`
-  );
+  const imeliByUrun = new Map<string, string[]>();
+  const imesizByUrun = new Map<string, number>();
+  const acikImeiler = new Set<string>();
 
-  const liste = await pool.query(
-    `WITH ${N11_IMEI_CTE}
-     SELECT du.imei, a.baslik,
-            CASE WHEN du.status IS NULL THEN 'stok kaydı yok' ELSE CONCAT_WS(' / ', du.status, du.wing_status) END AS cihaz_durumu
-     FROM durum du
-     JOIN acik a ON a.id = du.id
-     WHERE NOT (du.status = 'AVAILABLE' AND du.wing_status = 'IN_STOCK')
-       AND du.status IS DISTINCT FROM 'REQUESTED'
-     ORDER BY du.status NULLS FIRST, du.imei
-     LIMIT 400`
-  );
+  for (const urun of acikUrunler) {
+    let imeliler: string[];
+    let imesiz: number;
 
-  const row = ozet.rows[0] ?? {};
-  const imeli = Number(row.imeli) || 0;
-  const stokta = Number(row.stokta) || 0;
-  const talepte = Number(row.talepte) || 0;
-  const kayitsiz = Number(row.kayitsiz) || 0;
+    if (devralindi(anahtar, urun.urunId)) {
+      imeliler = (anahtar.imeilerByUrun.get(urun.urunId) ?? []).filter((imei) => anahtar.cihazByImei.get(imei)?.acik && !anahtar.atanmis.has(imei));
+      imesiz = urun.imesizAdet;
+    } else {
+      imeliler = urun.imeiler;
+      imesiz = Math.max(urun.n11Adet - imeliler.length, 0);
+    }
+
+    imeliByUrun.set(urun.urunId, imeliler);
+    imesizByUrun.set(urun.urunId, imesiz);
+    for (const imei of imeliler) acikImeiler.add(imei);
+  }
+
+  const harita = await stokDurumHaritasi(pool, Array.from(acikImeiler));
+
+  let imeli = 0;
+  let stokta = 0;
+  let talepte = 0;
+  let yolda = 0;
+  let kayitsiz = 0;
+  let imesizAdet = 0;
+  let imesizIlan = 0;
+  const stokDisiListe: N11StokDisi[] = [];
+
+  for (const urun of acikUrunler) {
+    const imesiz = imesizByUrun.get(urun.urunId) ?? 0;
+
+    imesizAdet += imesiz;
+    if (imesiz > 0) imesizIlan += 1;
+
+    for (const imei of imeliByUrun.get(urun.urunId) ?? []) {
+      const durum = harita.get(imei) ?? "KAYITSIZ";
+
+      imeli += 1;
+
+      if (durum === "STOKTA") stokta += 1;
+      else if (durum === "TALEPTE") talepte += 1;
+      else if (durum === "YOLDA") yolda += 1;
+      else {
+        if (durum === "KAYITSIZ") kayitsiz += 1;
+
+        if (stokDisiListe.length < 400) stokDisiListe.push({ imei, baslik: urun.baslik, adet: 1, cihazDurumu: durum === "KAYITSIZ" ? "stok kaydı yok" : durum, urunId: urun.urunId, islem: "ELLE BAK" });
+      }
+    }
+  }
 
   return {
-    acikIlan: Number(row.acik_ilan) || 0,
-    acikAdet: Number(row.acik_adet) || 0,
-    imeliAdet: imeli,
-    imeliStokta: stokta,
-    imeliTalepte: talepte,
-    imeliStokDisi: Math.max(0, imeli - stokta - talepte - kayitsiz),
-    imeliKayitsiz: kayitsiz,
-    imesizAdet: Number(row.imesiz_adet) || 0,
-    imesizIlan: Number(row.imesiz_ilan) || 0,
-    stokDisiListe: liste.rows.map((r: any) => ({
-      imei: String(r.imei),
-      baslik: String(r.baslik ?? ''),
-      adet: 1,
-      cihazDurumu: String(r.cihaz_durumu ?? ''),
-    })),
+    acikImeiler,
+    ozet: {
+      acikIlan: liste.ozet.acik,
+      acikAdet: liste.ozet.n11Adet,
+      imeliAdet: imeli,
+      imeliStokta: stokta,
+      imeliTalepte: talepte,
+      imeliYolda: yolda,
+      imeliStokDisi: Math.max(0, imeli - stokta - talepte - yolda - kayitsiz),
+      imeliKayitsiz: kayitsiz,
+      imesizAdet,
+      imesizIlan,
+      hedefAdet: liste.ozet.hedef,
+      farkliUrun: liste.ozet.farkliUrun,
+      stokDisiListe,
+    },
   };
 }

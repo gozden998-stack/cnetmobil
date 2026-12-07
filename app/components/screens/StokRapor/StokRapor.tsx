@@ -27,11 +27,14 @@ type N11Ozet = {
   imeliAdet: number;
   imeliStokta: number;
   imeliTalepte: number;
+  imeliYolda: number;
   imeliStokDisi: number;
   imeliKayitsiz: number;
   imesizAdet: number;
   imesizIlan: number;
-  stokDisiListe: { imei: string; baslik: string; adet: number; cihazDurumu: string }[];
+  hedefAdet: number;
+  farkliUrun: number;
+  stokDisiListe: { imei: string; baslik: string; adet: number; cihazDurumu: string; urunId: string; islem: string }[];
 };
 
 type Rapor = {
@@ -121,6 +124,23 @@ function Kart({ etiket, deger, alt, renk }: { etiket: string; deger: number; alt
   );
 }
 
+// N11 panelinde bulup kapatmak için: IMEI, ilan, N11 ürün no, cihaz durumu (UTF-8 BOM'lu, ; ayraçlı CSV)
+function n11ListeIndir(liste: N11Ozet["stokDisiListe"]) {
+  const esc = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const lines = [
+    ["IMEI", "Ilan", "N11 urun no", "Cihaz durumu", "Islem"].map(esc).join(";"),
+    ...liste.map((item) => [item.imei, item.baslik, item.urunId, item.cihazDurumu, item.islem].map(esc).join(";")),
+  ];
+  const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+
+  a.href = url;
+  a.download = `n11_stokta_olmayan_acik_${new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" })}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function StokRapor() {
   const [rapor, setRapor] = useState<Rapor | null>(null);
   const [loading, setLoading] = useState(false);
@@ -187,21 +207,30 @@ export default function StokRapor() {
           {rapor.n11 && (
             <Kutu
               baslik="N11 stok uyumu (IMEI bazlı)"
-              alt="N11 IMEI tutmaz: ilanda tek stok kodu (son girilen IMEI) ve adet vardır. IMEI'yi yalnızca stok kodundan bilebiliriz; adetin geri kalanı IMEI'siz görünür."
+              alt="N11 (Yeni) ekranıyla aynı veri: IMEI'ler N11'de açık ürünlere bağlı cihazlardır; bağlanmamış adetler IMEI'siz görünür. IMEI bağladıkça IMEI'siz adet azalır."
             >
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <Kart etiket="N11 açık adet" deger={rapor.n11.acikAdet} alt={`${sayi(rapor.n11.acikIlan)} ilan (N11 paneliyle aynı)`} renk={COLOR.acik} />
                 <Kart etiket="IMEI'li adet" deger={rapor.n11.imeliAdet} alt="IMEI'si bilinen" />
-                <Kart etiket="IMEI'li, stokta" deger={rapor.n11.imeliStokta} alt={`+${sayi(rapor.n11.imeliTalepte)} talepte · rapora giren`} renk={COLOR.uygun} />
+                <Kart etiket="IMEI'li, stokta" deger={rapor.n11.imeliStokta} alt={`+${sayi(rapor.n11.imeliTalepte)} talepte · +${sayi(rapor.n11.imeliYolda)} yolda`} renk={COLOR.uygun} />
                 <Kart etiket="IMEI'li, stokta değil" deger={rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz} alt={`${sayi(rapor.n11.imeliStokDisi)} satılmış/kayıp · ${sayi(rapor.n11.imeliKayitsiz)} kayıtsız`} renk={rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz > 0 ? COLOR.degil : undefined} />
                 <Kart etiket="IMEI'siz adet" deger={rapor.n11.imesizAdet} alt={`${sayi(rapor.n11.imesizIlan)} ilanda · IMEI bilinmiyor`} renk={rapor.n11.imesizAdet > 0 ? "#ea580c" : undefined} />
               </div>
 
+              <div className="mt-3 text-[13px] font-bold text-slate-600">
+                Olması gereken adet: {sayi(rapor.n11.hedefAdet)} · N11 adedi bundan farklı olan ürün: {sayi(rapor.n11.farkliUrun)}
+              </div>
+
               {rapor.n11.stokDisiListe.length > 0 && (
                 <div className="mt-5">
-                  <div className="mb-2 text-[13px] font-black text-slate-800">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[13px] font-black text-slate-800">
                     IMEI'si bilinip stokta olmayan, N11'de açık duran cihazlar ({sayi(rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz)}
                     {rapor.n11.imeliStokDisi + rapor.n11.imeliKayitsiz > rapor.n11.stokDisiListe.length ? `, ilk ${sayi(rapor.n11.stokDisiListe.length)} gösteriliyor` : ""})
+                  </div>
+                  <button type="button" onClick={() => n11ListeIndir(rapor.n11?.stokDisiListe ?? [])} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-black text-slate-700 hover:bg-slate-50">
+                    Excel (CSV) indir
+                  </button>
                   </div>
                   <div className="max-h-[360px] overflow-auto rounded-xl border border-slate-100">
                     <table className="w-full min-w-[640px] text-[13px]">
@@ -209,7 +238,9 @@ export default function StokRapor() {
                         <tr className="text-left text-[11px] font-black uppercase tracking-wider text-slate-400">
                           <th className="px-3 py-2">IMEI</th>
                           <th className="px-3 py-2">İlan</th>
+                          <th className="px-3 py-2">N11 ürün no</th>
                           <th className="px-3 py-2">Cihaz durumu (panel / WingSM)</th>
+                          <th className="px-3 py-2">İşlem</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -217,7 +248,9 @@ export default function StokRapor() {
                           <tr key={item.imei} className="border-t border-slate-100">
                             <td className="px-3 py-1.5 font-mono text-[12px] font-bold text-slate-700">{item.imei}</td>
                             <td className="px-3 py-1.5 font-semibold text-slate-600">{item.baslik}</td>
+                            <td className="px-3 py-1.5 font-mono text-[12px] font-bold text-slate-500">{item.urunId}</td>
                             <td className="px-3 py-1.5 font-bold text-rose-600">{item.cihazDurumu}</td>
+                            <td className={`px-3 py-1.5 text-[12px] font-black ${item.islem === "ELLE BAK" ? "text-amber-600" : "text-emerald-600"}`}>{item.islem}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -227,6 +260,8 @@ export default function StokRapor() {
               )}
             </Kutu>
           )}
+
+          
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             {rapor.gradeler.map((g) => (
