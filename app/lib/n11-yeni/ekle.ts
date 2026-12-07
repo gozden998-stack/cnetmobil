@@ -35,15 +35,48 @@ const normal = (value: unknown) =>
 
 type UrunKimlik = { baslik: string; model: string; hafiza: string };
 
+// Model adındaki gürültü kelimeleri ve hafıza ibareleri (stokta "YENILENMIS APPLE IPHONE 11", N11'de "iPhone 11")
+const GURULTU = new Set(["yenilenmis", "yenilenmi", "apple", "gb", "tb", "32", "64", "128", "256", "512", "1024"]);
+// Modeli değiştiren ekler: bunlar iki tarafta da aynı olmalı (iPhone 11 ≠ iPhone 11 Pro)
+const VARYANT = new Set(["pro", "max", "mini", "plus", "ultra", "se", "fe", "lite", "flip", "fold", "edge", "neo", "air", "slim"]);
+
+function modelKelimeleri(value: unknown): string[] {
+  return String(value ?? "")
+    .toLocaleLowerCase("tr-TR")
+    .replace(/ı/g, "i")
+    .replace(/İ/g, "i")
+    .replace(/[+]/g, " plus ")
+    .split(/[^a-z0-9]+/)
+    .filter((kelime) => kelime && !GURULTU.has(kelime));
+}
+
+// Ürün modeli stok modelinin içinde art arda geçmeli ve varyant ekleri (pro/max/mini...) birebir aynı olmalı.
+// Stoktaki fazladan kelimeler (renk vb.) yok sayılır: "YENILENMIS APPLE IPHONE 11 SIYAH" = "iPhone 11".
+export function modelEslesir(urunModel: string, stokModel: string): boolean {
+  const urun = modelKelimeleri(urunModel);
+  const stok = modelKelimeleri(stokModel);
+
+  if (urun.length === 0 || stok.length < urun.length) return false;
+
+  const varyantlar = (kelimeler: string[]) => kelimeler.filter((kelime) => VARYANT.has(kelime)).sort().join(",");
+
+  if (varyantlar(urun) !== varyantlar(stok)) return false;
+
+  for (let i = 0; i + urun.length <= stok.length; i += 1) {
+    if (urun.every((kelime, j) => stok[i + j] === kelime)) return true;
+  }
+
+  return false;
+}
+
 // Stok kaydı ürünle model + hafıza olarak örtüşüyor mu (öneri ve teşhis aynı kuralı kullanır)
 function modelHafizaUyar(urun: UrunKimlik, row: any) {
   const baslik = normal(`${urun.baslik} ${urun.model}`);
   const hafiza = normal(urun.hafiza).replace(/gb$/, "");
   const model = normal(row.model);
   const bellek = normal(row.memory).replace(/gb$/, "");
-  // Üründe model bilgisi varsa birebir eşleşme (iPhone 13 / iPhone 13 Pro karışmasın); yoksa başlıkta geçmesi yeterli
-  const urunModel = normal(urun.model);
-  const modelUyar = model.length >= 3 && (urunModel ? model === urunModel : baslik.includes(model));
+  // Üründe model bilgisi varsa kelime bazlı eşleşme (iPhone 11 / iPhone 11 Pro karışmasın); yoksa başlıkta geçmesi yeterli
+  const modelUyar = model.length >= 3 && (normal(urun.model) ? modelEslesir(urun.model, String(row.model ?? "")) : baslik.includes(model));
   const hafizaUyar = !hafiza || !bellek || hafiza === bellek;
 
   return modelUyar && hafizaUyar;
@@ -71,18 +104,9 @@ export async function eklenebilirCihazlar(pool: Pool, urunId: string): Promise<E
 
   if (!urun) throw new Error("Bu N11 ürünü bulunamadı.");
 
-  const baslik = normal(`${urun.baslik} ${urun.model}`);
-  const hafiza = normal(urun.hafiza).replace(/gb$/, "");
   const renk = normal(urun.renk);
 
   const adaylar = (await stoktakiler(pool)).map((row) => {
-    const model = normal(row.model);
-    const bellek = normal(row.memory).replace(/gb$/, "");
-    // Üründe model bilgisi varsa birebir eşleşme (iPhone 13 / iPhone 13 Pro karışmasın); yoksa başlıkta geçmesi yeterli
-    const urunModel = normal(urun.model);
-    const modelUyar = model.length >= 3 && (urunModel ? model === urunModel : baslik.includes(model));
-    const hafizaUyar = !hafiza || !bellek || hafiza === bellek;
-
     return {
       cihaz: {
         imei: String(row.imei),
@@ -94,7 +118,7 @@ export async function eklenebilirCihazlar(pool: Pool, urunId: string): Promise<E
         garanti: String(row.warranty ?? ""),
         pil: row.battery_percent === null || row.battery_percent === undefined ? "" : `%${row.battery_percent}`,
         depo: String(row.current_branch_code ?? ""),
-        oneri: modelUyar && hafizaUyar,
+        oneri: modelHafizaUyar(urun, row),
       } as EklenebilirCihaz,
       renkUyar: renk !== "" && normal(row.color) === renk,
     };
