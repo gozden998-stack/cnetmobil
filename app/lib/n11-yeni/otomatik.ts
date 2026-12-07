@@ -90,7 +90,7 @@ const SATIS_PARALEL = 3;
 export type SatisUzlastirSonuc = { urun: number; yazilan: number; hatalar: string[] };
 
 // Ürünün "olması gereken" adedi (getN11UrunListe ile aynı kural, tek ürün için). Devralınmamış üründe null.
-async function urunHedefiHafif(pool: Pool, urunId: string): Promise<number | null> {
+export async function urunHedefiHafif(pool: Pool, urunId: string): Promise<number | null> {
   const [cihazlar, urun] = await Promise.all([
     pool.query(`SELECT imei FROM public.n11_yeni_cihazlar WHERE urun_id = $1 AND n11_acik = true`, [urunId]),
     pool.query(`SELECT imesiz_adet FROM public.n11_yeni_urunler WHERE urun_id = $1`, [urunId]),

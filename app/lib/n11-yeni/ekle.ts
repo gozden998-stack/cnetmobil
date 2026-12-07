@@ -11,6 +11,7 @@
 import type { Pool } from "pg";
 
 import { ensureN11YeniTables, imesizAdetKaydet, mevcutlariDevral } from "./anahtar";
+import { artirArkaPlan } from "./artir";
 import { getN11DevralAdaylari, getN11UrunListe } from "./urunler";
 
 export type EklenebilirCihaz = {
@@ -134,7 +135,8 @@ export async function eklenebilirCihazlar(pool: Pool, urunId: string, hepsi = fa
 
 export type EkleSonucu = { eklenen: string[]; atlanan: { imei: string; sebep: string }[]; hedef: number };
 
-export async function cihazEkle(pool: Pool, urunId: string, imeiler: string[], kullanici: string): Promise<EkleSonucu> {
+// secenek.artir=false: N11 adedi otomatik artırılmaz (IMEI bağlamada "olması gereken" değişmez, artırma gerekmez)
+export async function cihazEkle(pool: Pool, urunId: string, imeiler: string[], kullanici: string, secenek: { artir?: boolean } = {}): Promise<EkleSonucu> {
   await ensureN11YeniTables(pool);
 
   const temiz = Array.from(new Set(imeiler.map((imei) => String(imei).trim()).filter(Boolean)));
@@ -183,6 +185,9 @@ export async function cihazEkle(pool: Pool, urunId: string, imeiler: string[], k
 
   sonuc.hedef = urun.hedef + sonuc.eklenen.length;
 
+  // Yeni cihaz eklendi: N11 adedi arka planda otomatik artırılır (otomatik yazma açıksa; canlı adet + eklenen, "olması gereken"i aşmaz)
+  if (secenek.artir !== false && sonuc.eklenen.length > 0) artirArkaPlan(pool, urunId, sonuc.eklenen.length);
+
   return sonuc;
 }
 
@@ -204,7 +209,7 @@ export async function cihazBagla(pool: Pool, urunId: string, imeiler: string[], 
   if (urun.imesizAdet <= 0) throw new Error("Bu ürünün IMEI'siz adedi yok.");
   if (temiz.length > urun.imesizAdet) throw new Error(`IMEI'siz adet ${urun.imesizAdet}; en fazla ${urun.imesizAdet} IMEI bağlanabilir (${temiz.length} seçildi).`);
 
-  const sonuc = await cihazEkle(pool, urunId, temiz, kullanici);
+  const sonuc = await cihazEkle(pool, urunId, temiz, kullanici, { artir: false });
   const kalan = Math.max(0, urun.imesizAdet - sonuc.eklenen.length);
 
   if (sonuc.eklenen.length > 0) await imesizAdetKaydet(pool, urunId, kalan, kullanici);

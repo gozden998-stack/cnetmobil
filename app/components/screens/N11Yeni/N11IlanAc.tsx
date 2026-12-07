@@ -163,7 +163,7 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
 
       if (payload.atlanan?.length) throw new Error(payload.atlanan.map((item: { sebep: string }) => item.sebep).join(" "));
 
-      setMesaj(`Cihaz "${hedefUrun.baslik}" ürününe eklendi. Olması gereken adet ${payload.hedef} oldu. N11'deki adedi Ürünler sekmesinden ürünün detayında "N11 adedini ${payload.hedef} yap" ile güncelle.`);
+      setMesaj(`Cihaz "${hedefUrun.baslik}" ürününe eklendi. Olması gereken adet ${payload.hedef} oldu. N11 adedi otomatik artırılır (otomatik yazma açıksa, birkaç saniye içinde). Artmazsa Ürünler sekmesinde ürünün detayında "N11 adedini ${payload.hedef} yap" ile güncelle.`);
       setCihaz(null);
       setImei("");
     } catch (e: any) {
@@ -269,7 +269,7 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-violet-50 p-3">
                 <div className="text-[13px] font-bold text-violet-900">
                   Bu varyant N11&apos;de zaten var: {mevcut.baslik}
-                  <div className="text-[12px] font-semibold text-violet-800">N11 aynı katalog ürününü ikinci kez açtırmaz. Cihazı bu ürüne ekleyebilirsin (N11 adedi artırması ayrı, onaylı adım).</div>
+                  <div className="text-[12px] font-semibold text-violet-800">N11 aynı katalog ürününü ikinci kez açtırmaz. Cihazı bu ürüne ekleyebilirsin (N11 adedi otomatik artırılır).</div>
                 </div>
                 <button type="button" disabled={islemde} onClick={() => void mevcutaEkle(mevcut)} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-40">
                   Bu ürüne ekle
@@ -426,7 +426,7 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-violet-50 p-3">
                   <div className="text-[13px] font-bold text-violet-900">
                     Bu cihaz yeni ilan değil, mevcut ürüne eklenecek: {plan.mevcut.baslik}
-                    <div className="text-[12px] font-semibold text-violet-800">N11&apos;e yazmaz; yalnız &quot;olması gereken&quot; adet artar. N11 adedi sonra Ürünler&apos;de &quot;N11 adedini yap&quot; ile güncellenir.</div>
+                    <div className="text-[12px] font-semibold text-violet-800">Olması gereken adet artar; N11 adedi de otomatik artırılır (otomatik yazma açıksa).</div>
                   </div>
                   <button type="button" disabled={islemde} onClick={() => void mevcutaEkle(plan.mevcut ?? null)} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-black text-white hover:bg-violet-700 disabled:opacity-40">
                     Bu ürüne ekle

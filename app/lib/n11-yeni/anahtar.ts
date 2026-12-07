@@ -162,12 +162,21 @@ export async function bekleyenleriBagla(pool: Pool): Promise<number> {
     baglanan += 1;
 
     // Toplu eklemede aynı varyanttan sonra eklenecek IMEI'ler: stokta olanlar ürüne bağlanır (N11 adedi artırması ayrı, onaylı adım)
+    let ekBaglanan = 0;
+
     for (const ek of Array.isArray(row.ek_imeiler) ? (row.ek_imeiler as string[]) : []) {
       const stokta = await pool.query(`SELECT 1 FROM public.stock_devices WHERE imei = $1 AND status = 'AVAILABLE' AND wing_status = 'IN_STOCK' LIMIT 1`, [String(ek)]);
 
       if (stokta.rows.length > 0) {
-        await pool.query(`INSERT INTO public.n11_yeni_cihazlar (imei, urun_id, n11_acik, kaynak, updated_by) VALUES ($1, $2, true, 'ILAN', 'otomatik') ON CONFLICT (imei) DO NOTHING`, [String(ek), urunId]);
+        const eklendi = await pool.query(`INSERT INTO public.n11_yeni_cihazlar (imei, urun_id, n11_acik, kaynak, updated_by) VALUES ($1, $2, true, 'ILAN', 'otomatik') ON CONFLICT (imei) DO NOTHING`, [String(ek), urunId]);
+
+        ekBaglanan += eklendi.rowCount ?? 0;
       }
+    }
+
+    // İlanla gelen ek cihazlar için N11 adedi arka planda otomatik artırılır (otomatik yazma açıksa; N11 ilanı 1 adetle açar)
+    if (ekBaglanan > 0) {
+      void import("./artir").then((modul) => modul.artirArkaPlan(pool, urunId, ekBaglanan)).catch((error) => console.error("N11_YENI_EK_ARTIR_ERROR:", error));
     }
   }
 
