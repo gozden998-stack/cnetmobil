@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import N11IlanAc from "../N11Yeni/N11IlanAc";
 import * as XLSX from "xlsx";
 import {
   downloadCihazTalepTemplate,
@@ -375,6 +376,9 @@ const [talepAdetInput, setTalepAdetInput] = useState('1');
 const [redNedeniInput, setRedNedeniInput] = useState('');
 const [cihazEkleSaving, setCihazEkleSaving] = useState(false);
 const [cihazDuzenleSaving, setCihazDuzenleSaving] = useState(false);
+// Yönetici: Düzenle → Kaydet sonrası N11 ilan açma penceresi (IMEI dolu ise pencere açık)
+const [cihazDuzenleN11Ac, setCihazDuzenleN11Ac] = useState(false);
+const [n11AcImei, setN11AcImei] = useState<string | null>(null);
 const [cihazSilSaving, setCihazSilSaving] = useState(false);
 const [cihazDuzenleForm, setCihazDuzenleForm] = useState({
   renk: '', pil: '', grade: '', garanti: '', degisenParca: '', kutuFatura: '', vodafoneFiyat: ''
@@ -1181,6 +1185,7 @@ const openCihazDuzenleModal = (rowIndex: number) => {
     return;
   }
 
+  setCihazDuzenleN11Ac(false);
   setCihazDuzenleForm({
     renk: String(row?.[2] || ''),
     pil: String(row?.[3] || '').replace(/[^0-9]/g, ''),
@@ -1243,9 +1248,16 @@ const submitCihazDuzenle = async () => {
       return;
     }
 
+    const n11Imei = canSeeBtk && cihazDuzenleN11Ac ? cihazTalepDialog.imei : null;
+
     setCihazTalepDialog(null);
     await loadPostgresStock();
-    showTalepMessage('CİHAZ GÜNCELLENDİ', `${cihazTalepDialog.imei} IMEI cihazın detayları güncellendi.`, 'success');
+
+    if (n11Imei) {
+      setN11AcImei(n11Imei);
+    } else {
+      showTalepMessage('CİHAZ GÜNCELLENDİ', `${cihazTalepDialog.imei} IMEI cihazın detayları güncellendi.`, 'success');
+    }
   } catch {
     showTalepMessage('GÜNCELLENEMEDİ', 'Cihaz detayları güncellenirken bağlantı hatası oluştu.', 'error');
   } finally {
@@ -3924,6 +3936,19 @@ const handleTalepKaydiSil = async (rowIndex: number, cihazAdi: string, magaza: s
             );
           })()}
 
+{/* YÖNETİCİ: DÜZENLE SONRASI N11 İLAN AÇ */}
+{n11AcImei && canSeeBtk && (
+  <div className="fixed inset-0 z-[270] flex items-start justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-md print:hidden">
+    <div className="my-6 w-full max-w-5xl rounded-[28px] bg-slate-50 p-5 shadow-2xl">
+      <div className="mb-3 flex items-center justify-between">
+        <div className="text-sm font-black text-slate-800">N11'de aç · IMEI {n11AcImei}</div>
+        <button type="button" onClick={() => { setN11AcImei(null); void loadPostgresStock(); }} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-black text-slate-600 hover:bg-slate-100">Kapat</button>
+      </div>
+      <N11IlanAc key={n11AcImei} baslangicImei={n11AcImei} />
+    </div>
+  </div>
+)}
+
 {/* CİHAZ TALEP PROFESYONEL İŞLEM MODALI */}
 {cihazTalepDialog && (
   <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/65 backdrop-blur-md p-4 print:hidden">
@@ -4184,6 +4209,13 @@ const handleTalepKaydiSil = async (rowIndex: number, cihazAdi: string, magaza: s
                 <input value={cihazDuzenleForm.kutuFatura} onChange={(e:any)=>setCihazDuzenleForm(p=>({...p,kutuFatura:e.target.value}))} placeholder="Kutu Var / Fatura Yok" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold outline-none focus:border-blue-500 focus:bg-white" />
               </div>
             </div>
+
+            {canSeeBtk && (
+              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
+                <input type="checkbox" checked={cihazDuzenleN11Ac} onChange={(e: any) => setCihazDuzenleN11Ac(e.target.checked)} className="mt-0.5 h-4 w-4" />
+                <span className="text-[12px] font-bold leading-5 text-emerald-800">Kaydettikten sonra N11'de aç <span className="block text-[11px] font-semibold text-emerald-700">Kayıttan sonra bu IMEI için N11 ilan açma penceresi açılır (katalog ve fiyatı sen onaylarsın). Mağaza göremez.</span></span>
+              </label>
+            )}
 
             {isSuperAdminUser && (
               <div className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-4">
