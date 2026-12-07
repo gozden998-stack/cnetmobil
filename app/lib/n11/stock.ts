@@ -327,7 +327,10 @@ export async function autoZeroN11StockForSoldImei(
     );
   }
 
-  const emptiedPoolListingIds: number[] = [];
+  // Havuz ilanlarinda N11'e gonderilecek hedef adet: havuz bosaldiysa 0, havuzda baska IMEI kaldiysa
+  // KALAN adet (eskiden satilan IMEI ilanin stok kodu ise tum ilan 0 yapiliyordu, havuzdaki
+  // diger cihazlar da satistan dusuyordu; baska IMEI satilinca da N11'e hic gitmiyordu).
+  const poolTargetQuantity = new Map<number, number>();
 
   for (const poolListing of poolListings.rows) {
     const listingId = Number(poolListing.id);
@@ -353,9 +356,7 @@ export async function autoZeroN11StockForSoldImei(
         [listingId, JSON.stringify(raw), Math.max(0, remaining)]
       );
 
-      if (remaining <= 0) {
-        emptiedPoolListingIds.push(listingId);
-      }
+      poolTargetQuantity.set(listingId, Math.max(0, remaining));
     } catch (error) {
       errors.push(
         `Havuz ilan #${listingId} güncellenemedi: ${
@@ -378,7 +379,7 @@ export async function autoZeroN11StockForSoldImei(
             OR id = ANY($2::bigint[])
           )
       `,
-      [cleanImei, emptiedPoolListingIds]
+      [cleanImei, Array.from(poolTargetQuantity.keys())]
     );
   } catch (error) {
     errors.push(
@@ -394,6 +395,9 @@ export async function autoZeroN11StockForSoldImei(
     const stockCode = String(listing.external_stock_code || "").trim();
     const isN11Product = Boolean(listing.external_product_id);
 
+    // Havuz ilani: kalan adet; havuzu olmayan (tekli) ilan: 0
+    const targetQuantity = poolTargetQuantity.get(listingId) ?? 0;
+
     try {
       if (!isN11Product) {
         // Henüz n11'de canlı değil, sadece yerel taslak stoğu sıfırla.
@@ -401,13 +405,13 @@ export async function autoZeroN11StockForSoldImei(
           `
             UPDATE public.online_listings
             SET
-              quantity = 0,
-              sync_status = 'DRAFT',
+              quantity = $2,
+              sync_status = CASE WHEN $2 = 0 THEN 'DRAFT' ELSE sync_status END,
               updated_at = now()
             WHERE id = $1
               AND channel = 'N11'
           `,
-          [listingId]
+          [listingId, targetQuantity]
         );
 
         zeroed += 1;
@@ -416,7 +420,7 @@ export async function autoZeroN11StockForSoldImei(
 
       const n11 = await sendN11PriceStockUpdate({
         stockCode,
-        quantity: 0,
+        quantity: targetQuantity,
       });
 
       if (n11.taskStatus === "REJECT") {
@@ -454,7 +458,7 @@ export async function autoZeroN11StockForSoldImei(
         }
 
         errors.push(
-          `Listing #${listingId}: N11 stok=0 isteğini reddetti (${
+          `Listing #${listingId}: N11 stok=${targetQuantity} isteğini reddetti (${
             n11.reasons.length
               ? n11.reasons.map(String).join(" | ")
               : "sebep belirtilmedi"
@@ -487,7 +491,7 @@ export async function autoZeroN11StockForSoldImei(
         `
           UPDATE public.online_listings
           SET
-            quantity = 0,
+            quantity = $3,
             sync_status = 'IN_QUEUE',
             last_task_id = $2,
             last_task_status = 'IN_QUEUE',
@@ -496,7 +500,7 @@ export async function autoZeroN11StockForSoldImei(
           WHERE id = $1
             AND channel = 'N11'
         `,
-        [listingId, n11.taskId]
+        [listingId, n11.taskId, targetQuantity]
       );
 
       zeroed += 1;
