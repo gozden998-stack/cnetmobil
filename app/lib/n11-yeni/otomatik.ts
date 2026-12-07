@@ -12,10 +12,10 @@
 
 import type { Pool } from "pg";
 
-import { ensureN11YeniTables, islemEkle } from "./anahtar";
+import { ensureN11YeniTables, islemEkle, sonIslemdenBuyana } from "./anahtar";
 import { n11OtomatikAcik, n11UrunDurumuOku } from "./n11api";
-import { getN11UrunListe, type N11UrunSatir } from "./urunler";
-import { adetPlaniGetir, adetYaz, urunDurumunuYenile } from "./yaz";
+import { getN11UrunListe, N11_SAYILAN_DURUMLAR, stokDurumHaritasi, type N11UrunSatir } from "./urunler";
+import { adetPlaniGetir, adetYaz, urunDurumunuYenile, type AdetPlani } from "./yaz";
 
 const YAZ_LIMITI = 5;
 const PLAN_TEKRAR_SAAT = 6;
@@ -79,12 +79,81 @@ export async function guvenliDusur(pool: Pool, urunId: string, stokKodu: string,
   return "YAZILDI";
 }
 
-// WingSM satışı yakalanır yakalanmaz (dakikalık zamanlayıcıyı beklemeden): satılan IMEI'lerin bağlı olduğu açık ürünlerde
-// N11 adedi olması gerekenden fazlaysa o ürünlere hemen kesin adet gönderilir. Yalnız otomatik yazma açıkken çalışır.
-// Önce N11'in canlı adedi okunur; böylece bayat kopya yüzünden adet artırılmaz (yalnız fazlalık düşürülür).
+// WingSM satışı yakalanır yakalanmaz (dakikalık zamanlayıcıyı beklemeden): satılan IMEI'lerin bağlı olduğu ürünlerde N11 adedi
+// olması gerekenden fazlaysa o ürünlere hemen kesin adet gönderilir. Yalnız otomatik yazma açıkken çalışır.
+// HIZLI YOL: tüm ürün listesi hesaplanmaz; yalnız o ürünün bağlı IMEI'leri okunur (birkaç hafif sorgu), N11'in canlı adedi okunur,
+// fazlaysa adet gönderilir ve N11 görevinin sonucu BEKLENMEZ (sonuç dakikalık zamanlayıcıda canlı okumayla doğrulanır).
+// Yalnız fazlalık düşürülür; bayat kopya yüzünden adet artırılmaz.
 const SATIS_URUN_LIMITI = 30;
+const SATIS_PARALEL = 3;
 
 export type SatisUzlastirSonuc = { urun: number; yazilan: number; hatalar: string[] };
+
+// Ürünün "olması gereken" adedi (getN11UrunListe ile aynı kural, tek ürün için). Devralınmamış üründe null.
+async function urunHedefiHafif(pool: Pool, urunId: string): Promise<number | null> {
+  const [cihazlar, urun] = await Promise.all([
+    pool.query(`SELECT imei FROM public.n11_yeni_cihazlar WHERE urun_id = $1 AND n11_acik = true`, [urunId]),
+    pool.query(`SELECT imesiz_adet FROM public.n11_yeni_urunler WHERE urun_id = $1`, [urunId]),
+  ]);
+  const imeiler = (cihazlar.rows as any[]).map((row) => String(row.imei));
+  const toplamKayit = Number((await pool.query(`SELECT count(*)::int AS n FROM public.n11_yeni_cihazlar WHERE urun_id = $1`, [urunId])).rows[0]?.n) || 0;
+
+  if (toplamKayit === 0 && urun.rows.length === 0) return null;
+
+  const atanmis = new Set<string>(
+    imeiler.length > 0 ? ((await pool.query(`SELECT imei FROM public.n11_yeni_atamalar WHERE durum = 'ATANDI' AND imei = ANY($1::text[])`, [imeiler])).rows as any[]).map((row) => String(row.imei)) : []
+  );
+  const harita = await stokDurumHaritasi(pool, imeiler);
+  const sayilan = imeiler.filter((imei) => !atanmis.has(imei) && N11_SAYILAN_DURUMLAR.includes(harita.get(imei) ?? "")).length;
+
+  return sayilan + (Number(urun.rows[0]?.imesiz_adet) || 0);
+}
+
+async function hizliDusur(pool: Pool, urunId: string, kullanici: string): Promise<"YAZILDI" | "GEREKSIZ" | "OKUNAMADI" | "ATLANDI"> {
+  const hedef = await urunHedefiHafif(pool, urunId);
+
+  if (hedef === null) return "ATLANDI";
+
+  const ilan = (
+    await pool.query(
+      `SELECT external_stock_code AS kod, title FROM public.online_listings WHERE channel = 'N11' AND external_product_id = $1 ORDER BY last_synced_at DESC NULLS LAST, id DESC LIMIT 1`,
+      [urunId]
+    )
+  ).rows[0];
+  const stokKodu = String(ilan?.kod ?? "").trim();
+
+  if (!stokKodu) return "ATLANDI";
+
+  const canli = await n11UrunDurumuOku(stokKodu);
+
+  if (!canli) return "OKUNAMADI";
+
+  // Panel kopyasını canlıya eşitle (dakikalık zamanlayıcıyı beklemeden ekran da doğru görünsün)
+  await urunDurumunuYenile(pool, urunId, stokKodu, canli.quantity).catch(() => false);
+
+  if (canli.quantity <= hedef || hedef > 1000) return "GEREKSIZ";
+
+  const gecen = await sonIslemdenBuyana(pool, urunId);
+
+  // Aynı ürüne 30 sn içinde ikinci gönderim yapılmaz; dakikalık zamanlayıcı kalanını tamamlar
+  if (gecen !== null && gecen < 30) return "ATLANDI";
+
+  const plan: AdetPlani = {
+    urunId,
+    baslik: String(ilan?.title ?? ""),
+    stokKodu,
+    n11Adet: canli.quantity,
+    hedef,
+    fark: canli.quantity - hedef,
+    yazilabilir: true,
+    sebep: null,
+    yazmaAcik: true,
+  };
+
+  await adetYaz(pool, urunId, plan.n11Adet, plan.hedef, kullanici, { plan, bekle: false });
+
+  return "YAZILDI";
+}
 
 export async function satilanlariUzlastir(pool: Pool, imeiler: string[], kullanici = "satis"): Promise<SatisUzlastirSonuc> {
   const sonuc: SatisUzlastirSonuc = { urun: 0, yazilan: 0, hatalar: [] };
@@ -94,24 +163,24 @@ export async function satilanlariUzlastir(pool: Pool, imeiler: string[], kullani
   await ensureN11YeniTables(pool);
 
   const bagli = await pool.query(`SELECT DISTINCT urun_id FROM public.n11_yeni_cihazlar WHERE imei = ANY($1::text[])`, [imeiler]);
-  const urunIdleri = new Set((bagli.rows as any[]).map((row) => String(row.urun_id)));
+  const kuyruk = Array.from(new Set((bagli.rows as any[]).map((row) => String(row.urun_id)))).slice(0, SATIS_URUN_LIMITI);
 
-  if (urunIdleri.size === 0) return sonuc;
+  sonuc.urun = kuyruk.length;
 
-  const adaylar = (await getN11UrunListe(pool)).urunler.filter((urun) => urunIdleri.has(urun.urunId) && urun.acik && urun.devralindi && urun.stokKodu).slice(0, SATIS_URUN_LIMITI);
+  const isci = async () => {
+    for (let urunId = kuyruk.shift(); urunId; urunId = kuyruk.shift()) {
+      try {
+        const durum = await hizliDusur(pool, urunId, kullanici);
 
-  sonuc.urun = adaylar.length;
-
-  for (const urun of adaylar) {
-    try {
-      const durum = await guvenliDusur(pool, urun.urunId, urun.stokKodu, kullanici);
-
-      if (durum === "YAZILDI") sonuc.yazilan += 1;
-      else if (durum === "OKUNAMADI") sonuc.hatalar.push(`${urun.urunId}: N11 canlı adedi okunamadı, dakikalık zamanlayıcı tekrar dener.`);
-    } catch (error) {
-      sonuc.hatalar.push(`${urun.urunId}: ${error instanceof Error ? error.message : String(error)}`);
+        if (durum === "YAZILDI") sonuc.yazilan += 1;
+        else if (durum === "OKUNAMADI") sonuc.hatalar.push(`${urunId}: N11 canlı adedi okunamadı, dakikalık zamanlayıcı tekrar dener.`);
+      } catch (error) {
+        sonuc.hatalar.push(`${urunId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
-  }
+  };
+
+  await Promise.all(Array.from({ length: SATIS_PARALEL }, isci));
 
   return sonuc;
 }

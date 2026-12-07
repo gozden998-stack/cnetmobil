@@ -138,10 +138,12 @@ async function gorevSonucunuBekle(pool: Pool, islemId: string, taskId: string, u
   return false;
 }
 
-export async function adetYaz(pool: Pool, urunId: string, beklenenN11Adet: number, beklenenHedef: number, kullanici: string): Promise<AdetYazSonucu> {
+// secenek.plan: hazır plan verilirse tüm ürün listesi yeniden hesaplanmaz (satış anı hızlı yolu); secenek.bekle=false: N11 görevinin
+// sonucu beklenmez (gönderim kaydı yazılır, sonuç dakikalık zamanlayıcıda canlı adet okumasıyla doğrulanır).
+export async function adetYaz(pool: Pool, urunId: string, beklenenN11Adet: number, beklenenHedef: number, kullanici: string, secenek: { plan?: AdetPlani; bekle?: boolean } = {}): Promise<AdetYazSonucu> {
   if (!n11YazmaAcik()) throw new Error("N11'e yazma kapalı (açmak için N11_YENI_YAZMA=on gerekir).");
 
-  const plan = await adetPlaniGetir(pool, urunId);
+  const plan = secenek.plan ?? (await adetPlaniGetir(pool, urunId));
 
   if (!plan) throw new Error("Bu N11 ürünü bulunamadı.");
   if (!plan.yazilabilir) throw new Error(plan.sebep || "Bu ürün için adet yazılamaz.");
@@ -197,7 +199,7 @@ export async function adetYaz(pool: Pool, urunId: string, beklenenN11Adet: numbe
       console.error("N11_YENI_TASK_KAYIT_ERROR:", error);
     }
 
-    const uygulandi = await gorevSonucunuBekle(pool, islemId, sonuc.taskId, urunId, plan.stokKodu, plan.hedef);
+    const uygulandi = secenek.bekle === false ? false : await gorevSonucunuBekle(pool, islemId, sonuc.taskId, urunId, plan.stokKodu, plan.hedef);
 
     return { taskId: sonuc.taskId, taskStatus: sonuc.taskStatus, islemId, plan, uygulandi };
   } catch (error) {
