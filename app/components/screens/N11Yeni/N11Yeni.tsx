@@ -604,7 +604,9 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
 
     detayPenceresi = (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-6" onMouseDown={(event) => event.target === event.currentTarget && kapat()}>
-        <div className="min-w-0 w-full max-w-6xl max-h-[92vh] space-y-4 overflow-auto rounded-2xl bg-slate-50 p-4 shadow-2xl sm:p-5">
+        <div className="min-w-0 w-full max-w-6xl max-h-[92vh] overflow-auto rounded-2xl bg-slate-50 p-4 shadow-2xl sm:p-5">
+        {/* Pencere metni ekran uzaklastirilinca okunmaz hale gelmesin diye %30 buyuk */}
+        <div className="space-y-4" style={{ zoom: 1.3 }}>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <button type="button" onClick={kapat} className="mb-3 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-bold text-slate-600 hover:bg-slate-50">
             ✕ Kapat
@@ -956,6 +958,7 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
             </details>
           </>
         )}
+        </div>
         </div>
       </div>
     );
