@@ -176,6 +176,7 @@ function DurumEtiketi({ urun }: { urun: Urun }) {
 
   const fark = farkOf(urun);
 
+  if (fark === 0 && urun.imesizAdet > 0) return <Etiket className="bg-sky-50 text-sky-700">{urun.imesizAdet} IMEI&apos;siz adet var</Etiket>;
   if (fark === 0) return <Etiket className="bg-emerald-50 text-emerald-700">✓ Uyumlu</Etiket>;
   if (fark > 0) return <Etiket className="bg-rose-50 text-rose-700">N11&apos;de {fark} fazla</Etiket>;
 
@@ -201,7 +202,7 @@ function UrunlerEkrani() {
 
   const [tab, setTab] = useState<"acik" | "kapali">("acik");
   const [arama, setArama] = useState("");
-  const [filtre, setFiltre] = useState<"hepsi" | "kontrol" | "uyumlu" | "fazla" | "eksik" | "devralinmamis">("hepsi");
+  const [filtre, setFiltre] = useState<"hepsi" | "kontrol" | "uyumlu" | "imesiz" | "fazla" | "eksik" | "devralinmamis">("hepsi");
   const [siralama, setSiralama] = useState<"adet_cok" | "adet_az" | "ad_az" | "ad_za" | "fiyat_yuksek" | "fiyat_dusuk" | "fark" | "guncel">("adet_cok");
   const [filtrePaneli, setFiltrePaneli] = useState(false);
   const [alan, setAlan] = useState({ marka: "", hafiza: "", grade: "", garanti: "", renk: "", fiyatMin: "", fiyatMax: "" });
@@ -467,7 +468,8 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
     const list = urunler.filter((urun) => {
       if (tab === "acik" ? !urun.acik : urun.acik) return false;
       if (filtre === "kontrol" && farkOf(urun) === 0) return false;
-      if (filtre === "uyumlu" && (!urun.acik || farkOf(urun) !== 0)) return false;
+      if (filtre === "uyumlu" && (!urun.acik || farkOf(urun) !== 0 || urun.imesizAdet > 0)) return false;
+      if (filtre === "imesiz" && (!urun.acik || urun.imesizAdet <= 0)) return false;
       if (filtre === "fazla" && farkOf(urun) <= 0) return false;
       if (filtre === "eksik" && farkOf(urun) >= 0) return false;
       if (filtre === "devralinmamis" && urun.devralindi) return false;
@@ -590,7 +592,9 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
             {urun && detay && (
               <div>
                 {urun.acik ? (
-                  fark === 0 ? (
+                  fark === 0 && urun.imesizAdet > 0 ? (
+                    <Etiket className="bg-sky-50 text-sky-700">{urun.imesizAdet} IMEI&apos;siz adet var</Etiket>
+                  ) : fark === 0 ? (
                     <Etiket className="bg-emerald-50 text-emerald-700">✓ Uyumlu</Etiket>
                   ) : fark > 0 ? (
                     <Etiket className="bg-rose-50 text-rose-700">N11&apos;de {fark} fazla</Etiket>
@@ -974,7 +978,8 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
           <select value={filtre} onChange={(event) => setFiltre(event.target.value as typeof filtre)} className="h-10 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold">
             <option value="hepsi">Durum: hepsi</option>
             <option value="kontrol">Kontrol gerekenler{ozet ? ` (${sayi(ozet.farkliUrun)})` : ""}</option>
-            <option value="uyumlu">Uyumlu</option>
+            <option value="uyumlu">Uyumlu (hepsi IMEI&apos;li)</option>
+            <option value="imesiz">IMEI&apos;siz adedi olanlar</option>
             <option value="fazla">N11&apos;de fazla</option>
             <option value="eksik">IMEI N11&apos;de eksik</option>
             <option value="devralinmamis">Devralınmamış</option>
@@ -1058,6 +1063,11 @@ Bu işlem N11'e gönderilir. Onaylıyor musun?`
                     <td className="px-3 py-3 text-right">
                       <div className="text-[20px] font-black leading-tight text-slate-900">{sayi(urun.n11Adet)}</div>
                       {urun.acik && farkOf(urun) !== 0 && <div className="text-[12px] font-semibold text-slate-400">olmalı {sayi(beklenen(urun))}</div>}
+                      {urun.acik && urun.imesizAdet > 0 && (
+                        <div className="text-[12px] font-semibold text-slate-400">
+                          {sayi(urun.aktifStokta)} IMEI&apos;li + {sayi(urun.imesizAdet)} IMEI&apos;siz
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3">
                       <DurumEtiketi urun={urun} />
