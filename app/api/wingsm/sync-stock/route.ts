@@ -55,6 +55,8 @@ import {
 import { ARA_DEPO_KODU, araDepoKaydet, araDepoSeriAyikla } from "@/app/lib/wingsm/ara-depo";
 
 import { autoZeroN11StockForSoldImei } from "@/app/lib/n11/stock";
+import { satilanlariUzlastir } from "@/app/lib/n11-yeni/otomatik";
+import { n11OtomatikAcik } from "@/app/lib/n11-yeni/n11api";
 import { enqueueChannelClose, kickChannelCloseQueue } from "@/app/lib/channel-close/queue";
 
 export const runtime = "nodejs";
@@ -4262,7 +4264,28 @@ async function syncSnapshotToDatabase(
       const pool =
         getPool();
 
+      // N11 (Yeni) otomatik yazma açıkken, bağlı (devralınmış) ürünlerdeki satılan IMEI'ler eski sıfırlama yerine
+      // N11 (Yeni) ile uzlaştırılır (iki sistem aynı ürüne aynı anda yazmasın). Kapalıysa eski yol aynen çalışır.
+      let n11YeniBagli = new Set<string>();
+
+      if (n11OtomatikAcik()) {
+        try {
+          const bagliSonuc = await pool.query(
+            `SELECT imei FROM public.n11_yeni_cihazlar WHERE imei = ANY($1::text[])`,
+            [soldImeisForN11]
+          );
+
+          n11YeniBagli = new Set(
+            bagliSonuc.rows.map((row: any) => String(row.imei))
+          );
+        } catch (bagliError) {
+          console.error("WINGSM_SALE_N11_YENI_BAGLI_ERROR:", bagliError);
+        }
+      }
+
       for (const imei of soldImeisForN11) {
+        if (n11YeniBagli.has(imei)) continue;
+
         try {
           const result =
             await autoZeroN11StockForSoldImei(
@@ -4297,6 +4320,26 @@ async function syncSnapshotToDatabase(
           "WINGSM_SALE_N11_AUTO_ZERO_ERRORS:",
           n11AutoZeroErrors
         );
+      }
+
+      // N11 (Yeni): bağlı ürünler arka planda hemen uzlaştırılır (senkronu beklemez, hata yutulur)
+      if (n11YeniBagli.size > 0) {
+        void satilanlariUzlastir(
+          pool,
+          Array.from(n11YeniBagli)
+        )
+          .then((uzlastirma) =>
+            console.log(
+              "WINGSM_SALE_N11_YENI_UZLASTIR:",
+              JSON.stringify(uzlastirma)
+            )
+          )
+          .catch((uzlastirError) =>
+            console.error(
+              "WINGSM_SALE_N11_YENI_UZLASTIR_ERROR:",
+              uzlastirError
+            )
+          );
       }
 
       // Aynı IMEI'nin İdefix TEKLİ ilanı da kapansın: yalnızca kuyruğa kayıt atılır

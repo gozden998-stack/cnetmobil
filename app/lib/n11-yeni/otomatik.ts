@@ -61,6 +61,45 @@ export async function canliAdetYenile(pool: Pool): Promise<CanliYenileSonuc> {
   return sonuc;
 }
 
+// WingSM satışı yakalanır yakalanmaz (dakikalık zamanlayıcıyı beklemeden): satılan IMEI'lerin bağlı olduğu açık ürünlerde
+// N11 adedi olması gerekenden fazlaysa o ürünlere hemen kesin adet gönderilir. Yalnız otomatik yazma açıkken çalışır.
+// Önce N11'in canlı adedi okunur; böylece bayat kopya yüzünden adet artırılmaz (yalnız fazlalık düşürülür).
+const SATIS_URUN_LIMITI = 30;
+
+export type SatisUzlastirSonuc = { urun: number; yazilan: number; hatalar: string[] };
+
+export async function satilanlariUzlastir(pool: Pool, imeiler: string[], kullanici = "satis"): Promise<SatisUzlastirSonuc> {
+  const sonuc: SatisUzlastirSonuc = { urun: 0, yazilan: 0, hatalar: [] };
+
+  if (!n11OtomatikAcik() || imeiler.length === 0) return sonuc;
+
+  await ensureN11YeniTables(pool);
+
+  const bagli = await pool.query(`SELECT DISTINCT urun_id FROM public.n11_yeni_cihazlar WHERE imei = ANY($1::text[])`, [imeiler]);
+  const urunIdleri = new Set((bagli.rows as any[]).map((row) => String(row.urun_id)));
+
+  if (urunIdleri.size === 0) return sonuc;
+
+  const adaylar = (await getN11UrunListe(pool)).urunler.filter((urun) => urunIdleri.has(urun.urunId) && urun.acik && urun.devralindi && urun.stokKodu).slice(0, SATIS_URUN_LIMITI);
+
+  for (const urun of adaylar) await urunDurumunuYenile(pool, urun.urunId, urun.stokKodu, null).catch(() => false);
+
+  const guncel = (await getN11UrunListe(pool)).urunler.filter((urun) => adaylar.some((aday) => aday.urunId === urun.urunId) && urun.n11Adet > urun.hedef);
+
+  sonuc.urun = guncel.length;
+
+  for (const urun of guncel) {
+    try {
+      await adetYaz(pool, urun.urunId, urun.n11Adet, urun.hedef, kullanici);
+      sonuc.yazilan += 1;
+    } catch (error) {
+      sonuc.hatalar.push(`${urun.urunId}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  return sonuc;
+}
+
 export type OtomatikAday = { urunId: string; baslik: string; stokKodu: string; n11Adet: number; hedef: number; fark: number };
 
 export type OtomatikSonuc = {
