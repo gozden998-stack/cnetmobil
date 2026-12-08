@@ -11,7 +11,7 @@
 
 import type { Pool } from "pg";
 
-import { ensureN11YeniTables, islemEkle, islemGuncelle } from "./anahtar";
+import { bekleyenleriBagla, ensureN11YeniTables, islemEkle, islemGuncelle } from "./anahtar";
 import { n11GorevSorgula, n11UrunOlustur, n11YazmaAcik } from "./n11api";
 import { soapCagir, xmlBloklar, xmlDeger, xmlKac } from "./n11soap";
 import { renkGrubu } from "./renk";
@@ -615,6 +615,9 @@ export type BekleyenIlan = { imei: string; taskId: string; baslik: string; durum
 // Son açılan ilanlar; sorgula=true ise bekleyenlerin N11 görev sonucu sorgulanır (OKUR) ve hata varsa kaydedilir
 export async function acilanIlanlar(pool: Pool, sorgula = false): Promise<BekleyenIlan[]> {
   await ensureN11YeniTables(pool);
+
+  // N11'de oluşmuş (online_listings'e düşmüş) ilanları ürüne bağla; ürün listesi açılmasa da durum güncellensin
+  await bekleyenleriBagla(pool).catch((error) => console.error("N11_YENI_BEKLEYEN_BAGLA_ERROR:", error));
 
   if (sorgula) {
     const bekleyen = await pool.query(`SELECT imei, task_id FROM public.n11_yeni_bekleyen WHERE durum = 'BEKLIYOR' AND task_id IS NOT NULL ORDER BY created_at DESC LIMIT 5`);
