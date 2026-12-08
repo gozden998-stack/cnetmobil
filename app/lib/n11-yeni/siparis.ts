@@ -27,7 +27,7 @@ const IPTAL = new Set(["Cancelled", "UnPacked", "UnSupplied"]);
 const text = (value: unknown) => String(value ?? "").trim();
 
 // paket: N11'den okunan paket sayısı (durum başına), kalem: aynı durumda okunan sipariş kalemi, atlanan: kalem numarası olmadığı için işlenemeyen kalem
-export type SiparisSenkronSonucu = { okunan: number; yeni: number; atanan: number; eksik: number; iptalEdilen: number; hatalar: string[]; paket: Record<string, number>; kalem: Record<string, number>; atlanan: number; cift: number };
+export type SiparisSenkronSonucu = { okunan: number; yeni: number; atanan: number; eksik: number; iptalEdilen: number; hatalar: string[]; paket: Record<string, number>; kalem: Record<string, number>; atlanan: number; cift: number; alanlar: string[] };
 
 type AdayImei = { imei: string };
 
@@ -85,7 +85,7 @@ async function ata(pool: Pool, satir: { orderLineId: string; urunId: string; sto
 export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secenek: { gun?: number; gecmis?: boolean } = {}): Promise<SiparisSenkronSonucu> {
   await ensureN11YeniTables(pool);
 
-  const sonuc: SiparisSenkronSonucu = { okunan: 0, yeni: 0, atanan: 0, eksik: 0, iptalEdilen: 0, hatalar: [], paket: {}, kalem: {}, atlanan: 0, cift: 0 };
+  const sonuc: SiparisSenkronSonucu = { okunan: 0, yeni: 0, atanan: 0, eksik: 0, iptalEdilen: 0, hatalar: [], paket: {}, kalem: {}, atlanan: 0, cift: 0, alanlar: [] };
   const yeniAtananlar: string[] = [];
   // Bu turda aktif (iptal olmayan) durumda görülen kalemler: eski/yeniden paketlenen pakette kalan iptal kaydı bunları EZMEZ
   const aktifGorulen = new Set<string>();
@@ -106,6 +106,13 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secen
     }
 
     sonuc.paket[durum] = paketler.length;
+
+    // GEÇİCİ TANI: N11 paketinde etiket/fatura bilgisi veren alan var mı görmek için yalnız alan ADLARI toplanır (değer yok)
+    for (const paket of paketler.slice(0, 3)) {
+      for (const ad of Object.keys(paket ?? {})) if (!sonuc.alanlar.includes(ad)) sonuc.alanlar.push(ad);
+
+      for (const ad of Object.keys((Array.isArray(paket?.lines) ? paket.lines[0] : null) ?? {})) if (!sonuc.alanlar.includes(`lines.${ad}`)) sonuc.alanlar.push(`lines.${ad}`);
+    }
 
     for (const paket of paketler) {
       const satirlar: any[] = Array.isArray(paket?.lines) ? paket.lines : [];
