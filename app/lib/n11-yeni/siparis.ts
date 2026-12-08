@@ -201,7 +201,7 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secen
 
 // ------------------------------------------------------------------ LİSTE
 
-export type SiparisImei = { imei: string; durum: string; durumAciklama: string };
+export type SiparisImei = { imei: string; durum: string; durumAciklama: string; depo: string };
 
 export type SiparisSatir = {
   orderLineId: string;
@@ -241,11 +241,26 @@ export async function siparisListesi(pool: Pool, gun = SENKRON_GUN): Promise<Sip
   const tumImeiler: string[] = Array.from(new Set(sonuc.rows.flatMap((row: any) => (Array.isArray(row.imeiler) ? row.imeiler.map(String) : []))));
   const harita = await stokDurumHaritasi(pool, tumImeiler);
 
+  // Cihazın şu an bulunduğu mağaza/depo (panel stok kaydı)
+  const depoHaritasi = new Map<string, string>();
+
+  if (tumImeiler.length > 0) {
+    const depolar = await pool.query(
+      `SELECT DISTINCT ON (sd.imei) sd.imei, sd.current_branch_code
+       FROM public.stock_devices sd
+       WHERE sd.imei = ANY($1::text[])
+       ORDER BY sd.imei, (sd.wing_status = 'IN_STOCK' AND sd.status IN ('AVAILABLE', 'REQUESTED')) DESC, sd.id DESC`,
+      [tumImeiler]
+    );
+
+    for (const row of depolar.rows as any[]) depoHaritasi.set(text(row.imei), text(row.current_branch_code));
+  }
+
   return sonuc.rows.map((row: any) => {
     const imeiler: SiparisImei[] = (Array.isArray(row.imeiler) ? row.imeiler.map(String) : []).map((imei: string) => {
       const durum = harita.get(imei) ?? "KAYITSIZ";
 
-      return { imei, durum, durumAciklama: DURUM_ACIKLAMA[durum] ?? durum };
+      return { imei, durum, durumAciklama: DURUM_ACIKLAMA[durum] ?? durum, depo: depoHaritasi.get(imei) ?? "" };
     });
     const aktif = !IPTAL.has(text(row.durum)) && ATANABILIR.has(text(row.durum));
 

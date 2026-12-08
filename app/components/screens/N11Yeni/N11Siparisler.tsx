@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 
-type SiparisImei = { imei: string; durum: string; durumAciklama: string };
+type SiparisImei = { imei: string; durum: string; durumAciklama: string; depo: string };
 
 type Siparis = {
   orderLineId: string;
@@ -60,7 +60,7 @@ function csvIndir(liste: Siparis[]) {
   const satirlar = [
     ["Siparis no", "Tarih", "Musteri", "Sehir", "Urun", "Adet", "Fiyat", "IMEI", "N11 durum", "Kargo", "Takip no"].map(esc).join(";"),
     ...liste.map((s) =>
-      [s.siparisNo, tarihSaat(s.sonHareket), s.musteri, s.sehir, s.urunAdi, s.adet, s.fiyat ?? "", s.imeiler.map((i) => i.imei).join(" / "), DURUM_ETIKET[s.durum] ?? s.durum, s.kargoFirma, s.takipNo].map(esc).join(";")
+      [s.siparisNo, tarihSaat(s.sonHareket), s.musteri, s.sehir, s.urunAdi, s.adet, s.fiyat ?? "", s.imeiler.map((i) => (i.depo ? `${i.imei} (${i.depo})` : i.imei)).join(" / "), DURUM_ETIKET[s.durum] ?? s.durum, s.kargoFirma, s.takipNo].map(esc).join(";")
     ),
   ];
   const blob = new Blob(["﻿" + satirlar.join("\n")], { type: "text/csv;charset=utf-8;" });
@@ -352,6 +352,7 @@ export default function N11Siparisler() {
                               <Etiket className={uyari ? "bg-amber-50 text-amber-700" : imei.durum === "STOKTA" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}>
                                 {uyari ? "WingSM satışı girilmedi" : imei.durumAciklama}
                               </Etiket>
+                              {imei.depo && <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[12px] font-black text-sky-700">{imei.depo}</span>}
                             </div>
                           );
                         })}
