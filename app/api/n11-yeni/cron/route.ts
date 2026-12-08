@@ -10,6 +10,7 @@ import { NextRequest } from "next/server";
 import crypto from "crypto";
 
 import { getPool, json } from "@/app/api/wingsm/score-rules/_shared";
+import { bekleyenleriBagla } from "@/app/lib/n11-yeni/anahtar";
 import { canliAdetYenile, otomatikCalistir } from "@/app/lib/n11-yeni/otomatik";
 import { siparisSenkronla } from "@/app/lib/n11-yeni/siparis";
 
@@ -56,5 +57,25 @@ export async function POST(request: NextRequest) {
     hatalar.push(`Uzlaştırma: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  return json({ success: hatalar.length === 0, siparis, canli, otomatik, hatalar });
+  // Panelden açılıp N11'de oluşmuş ilanları ürüne bağla; N11 ürün senkronu (online_listings) bekleyen ilan varsa ve 3 dakikadır çalışmadıysa tetiklenir
+  let urunSenkronuGerekli = false;
+  let baglanan = 0;
+
+  try {
+    baglanan = await bekleyenleriBagla(pool);
+
+    const bekleyen = await pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM public.n11_yeni_bekleyen WHERE durum = 'BEKLIYOR' AND created_at > now() - interval '3 hours') AS bekleyen,
+         (SELECT max(last_synced_at) FROM public.online_listings WHERE channel = 'N11') AS son`
+    );
+    const satir = bekleyen.rows[0] ?? {};
+    const sonMs = satir.son ? new Date(satir.son).getTime() : 0;
+
+    urunSenkronuGerekli = Number(satir.bekleyen) > 0 && Date.now() - sonMs > 3 * 60 * 1000;
+  } catch (error) {
+    hatalar.push(`Bekleyen ilanlar: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  return json({ success: hatalar.length === 0, siparis, canli, otomatik, baglanan, urunSenkronuGerekli, hatalar });
 }

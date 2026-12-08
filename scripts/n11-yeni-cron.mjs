@@ -53,6 +53,24 @@ try {
       `canli okunan=${c.okunan ?? "-"} degisen=${c.degisen ?? "-"} hata=${c.hatalar ?? "-"} | uzlastirma mod=${o.mod ?? "-"} aday=${o.aday ?? "-"} planlanan=${o.planlanan ?? "-"} yazilan=${o.yazilan ?? "-"}`
   );
 
+  // Bekleyen ilan varsa N11 ürün senkronunu (online_listings) çalıştır: yeni ürün panele düşsün, cihaz ürüne bağlansın
+  if (data.urunSenkronuGerekli) {
+    const senkronSifre = String(process.env.N11_SYNC_SECRET || "").trim();
+
+    if (!senkronSifre) {
+      console.error("[N11 YENI CRON] Bekleyen ilan var ama N11_SYNC_SECRET tanimli degil: urun senkronu atlandi.");
+    } else {
+      try {
+        const sr = await fetch(`${appUrl}/api/online/n11/import`, { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${senkronSifre}` }, cache: "no-store", signal: controller.signal });
+        const sd = await sr.json().catch(() => null);
+
+        console.log(`[N11 YENI CRON] urun senkronu http=${sr.status} ok=${sd?.success ?? "-"} urun=${sd?.fetchedUniqueProducts ?? "-"} ${sd?.success ? "" : String(sd?.error || "").slice(0, 200)}`);
+      } catch (error) {
+        console.error("[N11 YENI CRON] Urun senkronu basarisiz:", error?.name === "AbortError" ? "zaman asimi" : error instanceof Error ? error.message : error);
+      }
+    }
+  }
+
   for (const mesaj of [...(data.hatalar || []), ...(s.hatalar || []), ...(o.hatalar || [])]) console.error(`[N11 YENI CRON] ${mesaj}`);
 
   if (!response.ok || data.success !== true) process.exit(1);
