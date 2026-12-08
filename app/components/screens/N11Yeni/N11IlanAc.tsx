@@ -71,15 +71,39 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
   const [mesaj, setMesaj] = useState("");
   const [hata, setHata] = useState("");
   const [ilanlar, setIlanlar] = useState<AcilanIlan[]>([]);
+  const [sorgulaniyor, setSorgulaniyor] = useState(false);
+  const [sorguMesaji, setSorguMesaji] = useState("");
 
   const ilanlariYukle = useCallback(async (sorgula = false) => {
+    if (sorgula) {
+      setSorgulaniyor(true);
+      setSorguMesaji("");
+    }
+
     try {
       const response = await fetch(`/api/n11-yeni/ilan?acilan=1${sorgula ? "&sorgula=1" : ""}`, { cache: "no-store", credentials: "same-origin" });
       const payload = await response.json().catch(() => null);
 
-      if (payload?.success) setIlanlar(payload.ilanlar ?? []);
+      if (payload?.success) {
+        const liste: AcilanIlan[] = payload.ilanlar ?? [];
+
+        setIlanlar(liste);
+
+        if (sorgula) {
+          const bekleyen = liste.filter((ilan) => ilan.durum === "BEKLIYOR").length;
+          const hatali = liste.filter((ilan) => ilan.durum === "HATA").length;
+
+          setSorguMesaji(
+            `Sorgulandı (${new Date().toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit" })}): ${bekleyen} bekliyor, ${hatali} hatalı.${bekleyen > 0 ? " Bekleyen ilan N11'de oluştuysa Online ekranında YENİLE'ye basınca bağlanır." : ""}`
+          );
+        }
+      } else if (sorgula) {
+        setSorguMesaji(String(payload?.error || "Sorgu başarısız."));
+      }
     } catch {
-      // liste yüklenemezse sessiz geç
+      if (sorgula) setSorguMesaji("Sorgu yapılamadı (bağlantı hatası).");
+    } finally {
+      if (sorgula) setSorgulaniyor(false);
     }
   }, []);
 
@@ -464,10 +488,11 @@ export default function N11IlanAc({ baslangicImei, baslangicGrade, ekImeiler, on
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
           <div className="text-[14px] font-black text-slate-900">Panelden açılan ilanlar</div>
-          <button type="button" onClick={() => void ilanlariYukle(true)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[12px] font-bold text-slate-700 hover:bg-slate-50">
-            Durumu sorgula
+          <button type="button" disabled={sorgulaniyor} onClick={() => void ilanlariYukle(true)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[12px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+            {sorgulaniyor ? "Sorgulanıyor…" : "Durumu sorgula"}
           </button>
         </div>
+        {sorguMesaji && <div className="mb-2 rounded-lg bg-slate-50 px-3 py-2 text-[12px] font-bold text-slate-600">{sorguMesaji}</div>}
         {ilanlar.length === 0 ? (
           <div className="py-4 text-center text-[13px] font-bold text-slate-400">Henüz panelden açılan ilan yok.</div>
         ) : (
