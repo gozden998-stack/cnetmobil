@@ -108,10 +108,23 @@ export async function siparisSenkronla(pool: Pool, kullanici = "otomatik", secen
     sonuc.paket[durum] = paketler.length;
 
     // GEÇİCİ TANI: N11 paketinde etiket/fatura bilgisi veren alan var mı görmek için yalnız alan ADLARI toplanır (değer yok)
-    for (const paket of paketler.slice(0, 3)) {
-      for (const ad of Object.keys(paket ?? {})) if (!sonuc.alanlar.includes(ad)) sonuc.alanlar.push(ad);
+    // Etiket basıldı bilgisi paket geçmişinde / kalem durum adında mı: bu iki alanın FARKLI DEĞERLERİ toplanır (kişisel veri değil)
+    for (const paket of paketler) {
+      for (const kayit of Array.isArray(paket?.packageHistories) ? paket.packageHistories : []) {
+        const deger = `gecmis:${text(kayit?.status)}`;
 
-      for (const ad of Object.keys((Array.isArray(paket?.lines) ? paket.lines[0] : null) ?? {})) if (!sonuc.alanlar.includes(`lines.${ad}`)) sonuc.alanlar.push(`lines.${ad}`);
+        if (!sonuc.alanlar.includes(deger)) sonuc.alanlar.push(deger);
+      }
+
+      for (const satir of Array.isArray(paket?.lines) ? paket.lines : []) {
+        const deger = `kalem:${text(satir?.orderItemLineItemStatusName)}`;
+
+        if (!sonuc.alanlar.includes(deger)) sonuc.alanlar.push(deger);
+      }
+
+      const yontem = `yontem:${text(paket?.shipmentMethod)}`;
+
+      if (!sonuc.alanlar.includes(yontem)) sonuc.alanlar.push(yontem);
     }
 
     for (const paket of paketler) {
