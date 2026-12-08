@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     hatalar.push(`Uzlaştırma: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  // Panelden açılıp N11'de oluşmuş ilanları ürüne bağla; N11 ürün senkronu (online_listings) bekleyen ilan varsa ve 3 dakikadır çalışmadıysa tetiklenir
+  // Panelden açılıp N11'de oluşmuş ilanları ürüne bağla; N11 ürün senkronu (online_listings) bekleyen ilan varsa 3 dk'da bir, yoksa 5 dk'da bir tetiklenir
   let urunSenkronuGerekli = false;
   let baglanan = 0;
 
@@ -72,7 +72,10 @@ export async function POST(request: NextRequest) {
     const satir = bekleyen.rows[0] ?? {};
     const sonMs = satir.son ? new Date(satir.son).getTime() : 0;
 
-    urunSenkronuGerekli = Number(satir.bekleyen) > 0 && Date.now() - sonMs > 3 * 60 * 1000;
+    const gecenMs = Date.now() - sonMs;
+
+    // Bekleyen ilan varsa 3 dk'da bir; yoksa da en az 5 dk'da bir (N11 panelinden elle açılan ürünler de panele düşsün)
+    urunSenkronuGerekli = (Number(satir.bekleyen) > 0 && gecenMs > 3 * 60 * 1000) || gecenMs > 5 * 60 * 1000;
   } catch (error) {
     hatalar.push(`Bekleyen ilanlar: ${error instanceof Error ? error.message : String(error)}`);
   }
