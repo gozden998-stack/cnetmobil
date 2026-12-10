@@ -145,13 +145,13 @@ function Panel({ baslik, children }: { baslik: string; children: React.ReactNode
 const ORANLAR = [20, 10, 1];
 
 // Devreden KDV bakiyesini eritmek için, her KDV oranında yapılması gereken satış (matrah = bakiye / oran)
-function DevredenKarsilik({ bakiye, ayAdi }: { bakiye: number; ayAdi: string }) {
+function DevredenKarsilik({ bakiye, ayAdi, anlik }: { bakiye: number; ayAdi: string; anlik: boolean }) {
   if (bakiye <= 0) return <div className="py-6 text-center text-[13px] font-bold text-slate-400">Devreden KDV bakiyesi yok.</div>;
 
   return (
     <div>
       <div className="mb-3 rounded-xl bg-emerald-50 px-4 py-3">
-        <div className="text-[11px] font-black uppercase tracking-widest text-emerald-700">{ayAdi} sonu devreden KDV</div>
+        <div className="text-[11px] font-black uppercase tracking-widest text-emerald-700">{ayAdi} {anlik ? "ayı devreden KDV (anlık)" : "sonu devreden KDV"}</div>
         <div className="text-[22px] font-black text-emerald-700">{tl(bakiye)} ₺</div>
       </div>
       <table className="w-full text-[13px]">
@@ -325,6 +325,9 @@ export default function Faturalar() {
   const buAy = useMemo(() => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }).slice(0, 7), []);
   const kapaliAylar = aylar.filter((a) => a.anahtar < buAy);
   const sonKapali = kapaliAylar[kapaliAylar.length - 1];
+  // Devreden bakiye kartı ve gerçek KDV paneli: veri olan son ay (devam eden ay dahil, anlık)
+  const guncelAy = aylar[aylar.length - 1];
+  const guncelDevam = guncelAy ? guncelAy.anahtar >= buAy : false;
   const gidenToplam = kapaliAylar.reduce((t, a) => t + a.gidenKdv, 0);
   const gelenToplam = kapaliAylar.reduce((t, a) => t + a.gelenKdv, 0);
   const gidenMatrah = kapaliAylar.reduce((t, a) => t + a.gidenMatrah, 0);
@@ -410,10 +413,10 @@ export default function Faturalar() {
               ikonAcik={net > 0 ? "#fee2e2" : "#d1fae5"}
             />
             <Kart
-              etiket={sonKapali ? `${AYLAR[sonKapali.ay - 1]} sonu devreden KDV` : "Devreden KDV"}
-              deger={tl(sonKapali?.devreden ?? 0)}
-              alt={sonKapali && sonKapali.odenecek > 0 ? `O ay ödenecek: ${tl(sonKapali.odenecek)}` : "Ödenecek yok"}
-              renk={(sonKapali?.devreden ?? 0) > 0 ? "#059669" : undefined}
+              etiket={guncelAy ? `${AYLAR[guncelAy.ay - 1]} ${guncelDevam ? "ayı devreden KDV (anlık)" : "sonu devreden KDV"}` : "Devreden KDV"}
+              deger={tl(guncelAy?.devreden ?? 0)}
+              alt={guncelAy && guncelAy.odenecek > 0 ? `O ay ödenecek: ${tl(guncelAy.odenecek)}` : guncelDevam ? "Ödenecek yok (ay devam ediyor)" : "Ödenecek yok"}
+              renk={(guncelAy?.devreden ?? 0) > 0 ? "#059669" : undefined}
               ikon={IKONLAR.devreden}
               ikonRenk="#7c3aed"
               ikonAcik="#ede9fe"
@@ -518,7 +521,7 @@ export default function Faturalar() {
 
             <div className="space-y-5">
               <Panel baslik="Gerçek KDV (devreden bakiye karşılığı)">
-                <DevredenKarsilik bakiye={sonKapali?.devreden ?? 0} ayAdi={sonKapali ? AYLAR[sonKapali.ay - 1] : ""} />
+                <DevredenKarsilik bakiye={guncelAy?.devreden ?? 0} ayAdi={guncelAy ? AYLAR[guncelAy.ay - 1] : ""} anlik={guncelDevam} />
               </Panel>
 
               <Panel baslik="Aylık Net KDV Trendi">
