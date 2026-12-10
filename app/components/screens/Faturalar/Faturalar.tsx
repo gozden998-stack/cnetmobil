@@ -45,7 +45,6 @@ const YESIL = "#10b981";
 const KIRMIZI = "#ef4444";
 
 const tl = (n: number) => n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const milyon = (n: number) => `${(n / 1_000_000).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Mn ₺`;
 const zaman = (iso: string | null) => (iso ? new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "short", timeStyle: "short" }) : "—");
 
 type AyHesap = {
@@ -143,44 +142,44 @@ function Panel({ baslik, children }: { baslik: string; children: React.ReactNode
   );
 }
 
-function Halka({ giden, gelen }: { giden: number; gelen: number }) {
-  const toplam = giden + gelen;
-  const yaricap = 62;
-  const cevre = 2 * Math.PI * yaricap;
-  const gidenPay = toplam > 0 ? giden / toplam : 0;
-  const gidenYuzde = Math.round(gidenPay * 1000) / 10;
+const ORANLAR = [20, 10, 1];
+
+// Devreden KDV bakiyesini eritmek için, her KDV oranında yapılması gereken satış (matrah = bakiye / oran)
+function DevredenKarsilik({ bakiye, ayAdi }: { bakiye: number; ayAdi: string }) {
+  if (bakiye <= 0) return <div className="py-6 text-center text-[13px] font-bold text-slate-400">Devreden KDV bakiyesi yok.</div>;
 
   return (
-    <div className="flex items-center gap-5">
-      <div className="relative h-[160px] w-[160px] shrink-0">
-        <svg viewBox="0 0 160 160" className="h-full w-full -rotate-90">
-          <circle cx="80" cy="80" r={yaricap} fill="none" stroke={YESIL} strokeWidth="22" />
-          <circle cx="80" cy="80" r={yaricap} fill="none" stroke={MAVI} strokeWidth="22" strokeDasharray={`${cevre * gidenPay} ${cevre}`} />
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <div className="text-[15px] font-black text-slate-900">{milyon(toplam)}</div>
-          <div className="text-[11px] font-bold text-slate-500">Toplam KDV</div>
-        </div>
+    <div>
+      <div className="mb-3 rounded-xl bg-emerald-50 px-4 py-3">
+        <div className="text-[11px] font-black uppercase tracking-widest text-emerald-700">{ayAdi} sonu devreden KDV</div>
+        <div className="text-[22px] font-black text-emerald-700">{tl(bakiye)} ₺</div>
       </div>
-      <div className="space-y-3 text-[12px]">
-        <div>
-          <div className="flex items-center gap-1.5 font-black text-slate-700">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: MAVI }} />
-            Giden KDV (hesaplanan)
-          </div>
-          <div className="font-bold text-slate-600">
-            {tl(giden)} (%{gidenYuzde.toLocaleString("tr-TR")})
-          </div>
-        </div>
-        <div>
-          <div className="flex items-center gap-1.5 font-black text-slate-700">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: YESIL }} />
-            Gelen KDV (indirilecek)
-          </div>
-          <div className="font-bold text-slate-600">
-            {tl(gelen)} (%{(Math.round((100 - gidenYuzde) * 10) / 10).toLocaleString("tr-TR")})
-          </div>
-        </div>
+      <table className="w-full text-[13px]">
+        <thead>
+          <tr className="text-right text-[11px] font-black uppercase tracking-wider text-slate-400">
+            <th className="px-2 py-1.5 text-left">Oran</th>
+            <th className="px-2 py-1.5">Matrah</th>
+            <th className="px-2 py-1.5">KDV</th>
+            <th className="px-2 py-1.5">Toplam</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ORANLAR.map((oran) => {
+            const matrah = (bakiye * 100) / oran;
+
+            return (
+              <tr key={oran} className="border-t border-slate-100 text-right font-semibold text-slate-700">
+                <td className="px-2 py-2 text-left font-black text-slate-900">%{oran}</td>
+                <td className="px-2 py-2">{tl(matrah)}</td>
+                <td className="px-2 py-2">{tl(bakiye)}</td>
+                <td className="px-2 py-2 font-black">{tl(matrah + bakiye)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="mt-2 text-[11px] font-semibold text-slate-500">
+        Bu tutarda satış yapılırsa hesaplanan KDV devreden bakiyeye eşit olur ve bakiye sıfırlanır (aynı dönemde ek gider KDV&apos;si olmadığı varsayımıyla).
       </div>
     </div>
   );
@@ -518,8 +517,8 @@ export default function Faturalar() {
             </div>
 
             <div className="space-y-5">
-              <Panel baslik={`KDV Dağılımı (${donem})`}>
-                <Halka giden={gidenToplam} gelen={gelenToplam} />
+              <Panel baslik="Gerçek KDV (devreden bakiye karşılığı)">
+                <DevredenKarsilik bakiye={sonKapali?.devreden ?? 0} ayAdi={sonKapali ? AYLAR[sonKapali.ay - 1] : ""} />
               </Panel>
 
               <Panel baslik="Aylık Net KDV Trendi">
