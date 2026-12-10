@@ -19,6 +19,7 @@ import Idefix from './components/screens/Idefix/Idefix';
 import Hepsiburada from './components/screens/Hepsiburada/Hepsiburada';
 import Garantili from './components/screens/Garantili/Garantili';
 import StokRapor from './components/screens/StokRapor/StokRapor';
+import Faturalar from './components/screens/Faturalar/Faturalar';
 import N11Yeni from './components/screens/N11Yeni/N11Yeni';
 import Merkez from './components/screens/Merkez/Merkez';
 import Ihale from './components/screens/Ihale/Ihale';
@@ -701,7 +702,7 @@ export default function CnetmobilCmrFinalUltimate() {
   const [accessRole, setAccessRole] = useState('');
   const [adminSheetEditor, setAdminSheetEditor] = useState<AdminEditableSheetTarget | null>(null);
   
-  const [appMode, setAppMode] = useState<'ana_sayfa' | 'merkez' | 'online' | 'ikas' | 'idefix' | 'hepsiburada' | 'garantili' | 'alim' | 'paratika' | 'servis' | 'cep_tablet' | 'yna_list' | 'dis_kanal' | 'ikinci_el_apple' | 'ikinci_el_android' | 'imei_list' | 'kampanya_sifir' | 'thh' | 'cihaz_talep' | 'stok_rapor' | 'n11_yeni' | 'ihale' | 'wingsm_deger_puan' | 'tedarik' | 'odeme_talepleri'>('ana_sayfa');
+  const [appMode, setAppMode] = useState<'ana_sayfa' | 'merkez' | 'online' | 'ikas' | 'idefix' | 'hepsiburada' | 'garantili' | 'alim' | 'paratika' | 'servis' | 'cep_tablet' | 'yna_list' | 'dis_kanal' | 'ikinci_el_apple' | 'ikinci_el_android' | 'imei_list' | 'kampanya_sifir' | 'thh' | 'cihaz_talep' | 'stok_rapor' | 'n11_yeni' | 'ihale' | 'wingsm_deger_puan' | 'tedarik' | 'odeme_talepleri' | 'faturalar'>('ana_sayfa');
 
   // Super Admin panelinden normal panelde belirli ekrana direkt geçiş:
   // /?view=normal&mode=dis_kanal
@@ -3138,6 +3139,20 @@ export default function CnetmobilCmrFinalUltimate() {
                     </svg>
                   </button>
 
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => { setAppMode('faturalar'); setStep(1); }}
+                      aria-label="Faturalar"
+                      title="Faturalar"
+                      className="mobile-touch-target flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-950/10 transition active:scale-95 md:hidden"
+                    >
+                      <svg className="h-4.5 w-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setIsKaskoModalOpen(true)}
@@ -3204,6 +3219,18 @@ export default function CnetmobilCmrFinalUltimate() {
                     </svg>
                     Taksit Hesapla
                   </button>
+
+                  {isAdmin && (
+                    <button
+                      onClick={() => { setAppMode('faturalar'); setStep(1); }}
+                      className="hidden h-10 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-[11px] font-black uppercase tracking-wide text-white shadow-lg shadow-emerald-950/10 transition hover:bg-emerald-500 md:flex"
+                    >
+                      <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      Faturalar
+                    </button>
+                  )}
 
                   <button
                     onClick={() => setIsKaskoModalOpen(true)}
@@ -4542,6 +4569,7 @@ export default function CnetmobilCmrFinalUltimate() {
               appMode === 'hepsiburada' ||
               appMode === 'garantili' ||
               appMode === 'stok_rapor' ||
+              appMode === 'faturalar' ||
               appMode === 'n11_yeni' ||
               appMode === 'paratika' ||
               appMode === 'ihale' ||
@@ -4670,6 +4698,8 @@ export default function CnetmobilCmrFinalUltimate() {
             <N11Yeni />
           ) : appMode === 'stok_rapor' && step < 99 && isAdmin ? (
             <StokRapor />
+          ) : appMode === 'faturalar' && step < 99 && isAdmin ? (
+            <Faturalar />
           ) : appMode === 'paratika' && step < 99 && !isZumay ? (
             <Paratika />
           ) : appMode === 'imei_list' && step < 99 ? (

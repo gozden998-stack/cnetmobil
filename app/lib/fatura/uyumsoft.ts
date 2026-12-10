@@ -1,0 +1,121 @@
+// app/lib/fatura/uyumsoft.ts
+//
+// CNETMOBIL - Uyumsoft e-Fatura entegrasyonu (SADECE OKUR: GetInboxInvoiceList / GetOutboxInvoiceList)
+// Liste cevabı tutarları doğrudan verir; ay ay çekilip durum bazında özetlenir.
+// KDV hesabına yalnız "Approved" (onaylı) faturalar girer; "Draft" (gönderilmemiş taslak) ayrıca uyarı olarak sayılır.
+// Ortam değişkenleri: UYUMSOFT_KULLANICI, UYUMSOFT_SIFRE (isteğe bağlı UYUMSOFT_ADRES).
+
+const SAYFA_BOYUTU = 100;
+
+export type UyumsoftYon = "GELEN" | "GIDEN";
+
+export type UyumsoftAyOzet = {
+  adet: number;
+  matrah: number;
+  kdv: number;
+  toplam: number;
+  // Onaylı olmayan (taslak dışı) faturalar: iptal, hata, onay bekleyen vb.
+  digerAdet: number;
+  taslakAdet: number;
+  taslakKdv: number;
+};
+
+export function uyumsoftHazir() {
+  return Boolean(String(process.env.UYUMSOFT_KULLANICI || "").trim() && String(process.env.UYUMSOFT_SIFRE || ""));
+}
+
+const kac = (metin: string) => metin.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const bos = (ad: string) => `<${ad} xsi:nil="true"/>`;
+const etiket = (xml: string, ad: string) => xml.match(new RegExp(`<(?:\\w+:)?${ad}[^>]*>([^<]*)</(?:\\w+:)?${ad}>`))?.[1] ?? "";
+
+function zarf(islem: string, sorgu: string) {
+  const kullanici = String(process.env.UYUMSOFT_KULLANICI || "").trim();
+  const sifre = String(process.env.UYUMSOFT_SIFRE || "");
+  const simdi = new Date();
+  const bitis = new Date(simdi.getTime() + 5 * 60 * 1000);
+
+  return (
+    `<?xml version="1.0" encoding="utf-8"?>` +
+    `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">` +
+    `<soap:Header><wsse:Security soap:mustUnderstand="1" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">` +
+    `<wsu:Timestamp wsu:Id="TS-1"><wsu:Created>${simdi.toISOString()}</wsu:Created><wsu:Expires>${bitis.toISOString()}</wsu:Expires></wsu:Timestamp>` +
+    `<wsse:UsernameToken wsu:Id="UT-1"><wsse:Username>${kac(kullanici)}</wsse:Username>` +
+    `<wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText">${kac(sifre)}</wsse:Password></wsse:UsernameToken>` +
+    `</wsse:Security></soap:Header>` +
+    `<soap:Body><${islem} xmlns="http://tempuri.org/">${sorgu}</${islem}></soap:Body></soap:Envelope>`
+  );
+}
+
+function sorgu(sayfa: number, baslangic: string, bitis: string, ekNitelik: string, sonEk: string) {
+  return (
+    `<query PageIndex="${sayfa}" PageSize="${SAYFA_BOYUTU}"${ekNitelik}>` +
+    `<ExecutionStartDate>${baslangic}T00:00:00</ExecutionStartDate><ExecutionEndDate>${bitis}T23:59:59</ExecutionEndDate>` +
+    `${bos("CreateStartDate")}${bos("CreateEndDate")}${bos("Status")}${bos("SortColumn")}${bos("SortMode")}${bos("IsArchived")}<IncludeTagList>false</IncludeTagList>${sonEk}</query>`
+  );
+}
+
+async function cagir(islem: string, govde: string) {
+  const adres = String(process.env.UYUMSOFT_ADRES || "https://efatura.uyumsoft.com.tr/Services/Integration").trim();
+  const yanit = await fetch(adres, {
+    method: "POST",
+    headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: `"http://tempuri.org/IIntegration/${islem}"` },
+    body: zarf(islem, govde),
+    cache: "no-store",
+    signal: AbortSignal.timeout(60_000),
+  });
+
+  return { http: yanit.status, govde: await yanit.text() };
+}
+
+async function ayKayitlari(yon: UyumsoftYon, baslangic: string, bitis: string) {
+  const islem = yon === "GELEN" ? "GetInboxInvoiceList" : "GetOutboxInvoiceList";
+  const ekNitelik = yon === "GELEN" ? ` OnlyNewestInvoices="false"` : "";
+  const sonEk = yon === "GELEN" ? "" : bos("Scenario");
+  const kayitlar: string[] = [];
+  let sayfa = 0;
+  let toplamSayfa = 1;
+
+  while (sayfa < toplamSayfa) {
+    const sonuc = await cagir(islem, sorgu(sayfa, baslangic, bitis, ekNitelik, sonEk));
+    const hata = sonuc.govde.match(/<(?:\w+:)?faultstring[^>]*>([^<]*)</)?.[1];
+
+    if (hata || sonuc.http !== 200) throw new Error(`Uyumsoft ${islem}: ${hata || `HTTP ${sonuc.http}`}`);
+
+    toplamSayfa = Number(sonuc.govde.match(/TotalPages="(\d+)"/)?.[1] ?? 0);
+
+    for (const eslesme of sonuc.govde.matchAll(/<(?:\w+:)?Items\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Items>/g)) kayitlar.push(eslesme[1]);
+
+    sayfa += 1;
+  }
+
+  return kayitlar;
+}
+
+export async function uyumsoftAyOzeti(yon: UyumsoftYon, yil: number, ay: number): Promise<UyumsoftAyOzet> {
+  const iki = (n: number) => String(n).padStart(2, "0");
+  const sonGun = new Date(Date.UTC(yil, ay, 0)).getUTCDate();
+  const kayitlar = await ayKayitlari(yon, `${yil}-${iki(ay)}-01`, `${yil}-${iki(ay)}-${iki(sonGun)}`);
+  const ozet: UyumsoftAyOzet = { adet: 0, matrah: 0, kdv: 0, toplam: 0, digerAdet: 0, taslakAdet: 0, taslakKdv: 0 };
+
+  for (const blok of kayitlar) {
+    const durum = etiket(blok, "Status");
+
+    if (durum === "Draft") {
+      ozet.taslakAdet += 1;
+      ozet.taslakKdv += Number(etiket(blok, "TaxTotal")) || 0;
+      continue;
+    }
+
+    if (durum !== "Approved") {
+      ozet.digerAdet += 1;
+      continue;
+    }
+
+    ozet.adet += 1;
+    ozet.matrah += Number(etiket(blok, "TaxExclusiveAmount")) || 0;
+    ozet.kdv += Number(etiket(blok, "TaxTotal")) || 0;
+    ozet.toplam += Number(etiket(blok, "PayableAmount")) || 0;
+  }
+
+  return ozet;
+}
