@@ -185,6 +185,11 @@ function DevredenKarsilik({ bakiye, ayAdi, anlik }: { bakiye: number; ayAdi: str
   );
 }
 
+function isaretli(n: number): string {
+  const d = n || 0;
+  return `${d > 0 ? "+" : ""}${tl(d)}`;
+}
+
 function NetGrafik({ aylar }: { aylar: AyHesap[] }) {
   const genislik = 380;
   const yukseklik = 170;
@@ -216,12 +221,12 @@ function NetGrafik({ aylar }: { aylar: AyHesap[] }) {
         const yukseklikBar = (Math.abs(a.net) / enBuyuk) * yariKutu;
         const x = sol + i * adim + adim * 0.2;
         const w = adim * 0.6;
-        const pozitif = a.net > 0;
+        const alacak = a.net <= 0;
 
         return (
           <g key={a.anahtar}>
-            <rect x={x} y={pozitif ? sifirY - yukseklikBar : sifirY} width={w} height={Math.max(1, yukseklikBar)} rx="2" fill={pozitif ? KIRMIZI : YESIL} opacity="0.8">
-              <title>{`${AYLAR[a.ay - 1]}: ${tl(a.net)}`}</title>
+            <rect x={x} y={alacak ? sifirY - yukseklikBar : sifirY} width={w} height={Math.max(1, yukseklikBar)} rx="2" fill={alacak ? YESIL : KIRMIZI} opacity="0.8">
+              <title>{`${AYLAR[a.ay - 1]}: ${isaretli(-a.net)}`}</title>
             </rect>
             <text x={x + w / 2} y={yukseklik - 8} textAnchor="middle" fontSize="9" fill="#64748b">
               {AY_KISA[a.ay - 1]}
@@ -237,8 +242,8 @@ function csvIndir(rapor: Rapor, aylar: AyHesap[]) {
   const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const sayi = (n: number) => n.toFixed(2).replace(".", ",");
   const satirlar = [
-    ["Ay", "Giden matrah", "Giden KDV (hesaplanan)", "Gelen matrah", "Gelen KDV (indirilecek)", "Net KDV", "Odenecek KDV", "Devreden KDV"].map(esc).join(";"),
-    ...aylar.map((a) => [AYLAR[a.ay - 1], sayi(a.gidenMatrah), sayi(a.gidenKdv), sayi(a.gelenMatrah), sayi(a.gelenKdv), sayi(a.net), sayi(a.odenecek), sayi(a.devreden)].map(esc).join(";")),
+    ["Ay", "Giden matrah", "Giden KDV (hesaplanan)", "Gelen matrah", "Gelen KDV (indirilecek)", "Net KDV (+ alacak / - borc)", "Odenecek KDV", "Devreden KDV"].map(esc).join(";"),
+    ...aylar.map((a) => [AYLAR[a.ay - 1], sayi(a.gidenMatrah), sayi(a.gidenKdv), sayi(a.gelenMatrah), sayi(a.gelenKdv), sayi(-a.net), sayi(a.odenecek), sayi(a.devreden)].map(esc).join(";")),
     "",
     ["Kaynak", "Yon", "Ay", "Adet", "Matrah", "KDV", "Toplam", "Diger adet", "Taslak adet", "Taslak KDV"].map(esc).join(";"),
     ...rapor.satirlar
@@ -443,7 +448,7 @@ export default function Faturalar() {
                         <th className="px-3 py-2">Giden KDV</th>
                         <th className="px-3 py-2">Gelen matrah</th>
                         <th className="px-3 py-2">Gelen KDV</th>
-                        <th className="px-3 py-2">Net KDV (− alacak)</th>
+                        <th className="px-3 py-2">Net KDV (+ alacak / − borç)</th>
                         <th className="px-3 py-2">Ödenecek</th>
                         <th className="px-3 py-2">Devreden</th>
                       </tr>
@@ -463,7 +468,7 @@ export default function Faturalar() {
                           <td className="px-3 py-2">{tl(a.gelenMatrah)}</td>
                           <td className="px-3 py-2">{tl(a.gelenKdv)}</td>
                           <td className="px-3 py-2" style={{ color: a.anahtar >= buAy ? undefined : a.net > 0 ? "#dc2626" : "#059669" }}>
-                            {tl(a.net)}
+                            {isaretli(-a.net)}
                           </td>
                           <td className="px-3 py-2 font-black">{a.odenecek > 0 ? tl(a.odenecek) : "–"}</td>
                           <td className="px-3 py-2 font-black">{a.devreden > 0 ? tl(a.devreden) : "–"}</td>
