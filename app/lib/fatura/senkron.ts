@@ -43,14 +43,14 @@ export async function ensureFaturaTables(pool: Pool) {
   // Eski kurulum: şirket sütunu yoksa ekle (mevcut kayıtlar CENNET olur), birincil anahtarı şirketli yap
   await pool.query(`ALTER TABLE public.fatura_aylik ADD COLUMN IF NOT EXISTS sirket TEXT NOT NULL DEFAULT 'CENNET'`);
   await pool.query(`
-    DO $
+    DO $$
     BEGIN
       IF (SELECT count(*) FROM information_schema.key_column_usage
            WHERE table_schema = 'public' AND table_name = 'fatura_aylik' AND constraint_name = 'fatura_aylik_pkey') < 4 THEN
         ALTER TABLE public.fatura_aylik DROP CONSTRAINT fatura_aylik_pkey;
         ALTER TABLE public.fatura_aylik ADD PRIMARY KEY (sirket, kaynak, yon, ay);
       END IF;
-    END $;
+    END $$;
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS public.fatura_elogo_belge (
