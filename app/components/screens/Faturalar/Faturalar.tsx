@@ -1,6 +1,6 @@
 "use client";
 
-// CNETMOBIL - Faturalar (yönetici, salt okunur): Uyumsoft + e-Logo gelen/giden fatura toplamları ve aylık KDV (hesaplanan - indirilecek, devreden KDV)
+// CNETMOBIL - Faturalar (yönetici, salt okunur; şirket sekmeli: Cennet, Cnetmobil): Uyumsoft (+ Cennet için e-Logo) gelen/giden fatura toplamları ve aylık KDV (hesaplanan - indirilecek, devreden KDV)
 // Veriler DB'den okunur; "Şimdi güncelle" entegratörlerden okuyup DB'ye yazar (entegratörlere yazılmaz).
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 type Kaynak = "UYUMSOFT" | "ELOGO_EFATURA" | "ELOGO_EARSIV";
 
 type Satir = {
+  sirket: string;
   kaynak: Kaynak;
   yon: "GELEN" | "GIDEN";
   ay: string;
@@ -20,19 +21,32 @@ type Satir = {
   taslakKdv: number;
 };
 
+type Sirket = {
+  kod: string;
+  ad: string;
+  envOnEk: string;
+  elogoVar: boolean;
+  uyumsoftHazir: boolean;
+  uyumsoftSon: string | null;
+  uyumsoftHata: string | null;
+};
+
+type Durum = {
+  uyumsoftHazir: boolean;
+  elogoHazir: boolean;
+  uyumsoftSon: string | null;
+  elogoSon: string | null;
+  elogoIlerleme: string | null;
+  elogoTamam: boolean;
+  uyumsoftHata: string | null;
+  elogoHata: string | null;
+};
+
 type Rapor = {
   yil: number;
+  sirketler: Sirket[];
   satirlar: Satir[];
-  durum: {
-    uyumsoftHazir: boolean;
-    elogoHazir: boolean;
-    uyumsoftSon: string | null;
-    elogoSon: string | null;
-    elogoIlerleme: string | null;
-    elogoTamam: boolean;
-    uyumsoftHata: string | null;
-    elogoHata: string | null;
-  };
+  durum: Durum;
 };
 
 const AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
@@ -238,7 +252,7 @@ function NetGrafik({ aylar }: { aylar: AyHesap[] }) {
   );
 }
 
-function csvIndir(rapor: Rapor, aylar: AyHesap[]) {
+function csvIndir(rapor: Rapor, aylar: AyHesap[], sirketKod: string) {
   const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const sayi = (n: number) => n.toFixed(2).replace(".", ",");
   const satirlar = [
@@ -256,13 +270,14 @@ function csvIndir(rapor: Rapor, aylar: AyHesap[]) {
   const a = document.createElement("a");
 
   a.href = url;
-  a.download = `faturalar_${rapor.yil}_aylik_kdv.csv`;
+  a.download = `faturalar_${sirketKod.toLowerCase()}_${rapor.yil}_aylik_kdv.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
 
 export default function Faturalar() {
-  const [rapor, setRapor] = useState<Rapor | null>(null);
+  const [hamRapor, setHamRapor] = useState<Rapor | null>(null);
+  const [sirketKod, setSirketKod] = useState("");
   const [loading, setLoading] = useState(false);
   const [guncelleniyor, setGuncelleniyor] = useState(false);
   const [error, setError] = useState("");
@@ -278,7 +293,7 @@ export default function Faturalar() {
 
       if (!payload?.success) throw new Error(payload?.error || `HTTP ${response.status}`);
 
-      setRapor(payload.rapor);
+      setHamRapor(payload.rapor);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Fatura raporu okunamadı.");
     } finally {
@@ -304,12 +319,17 @@ export default function Faturalar() {
       if (!payload.calisti) setBilgi(payload.mesaj || "Senkron çalışmadı.");
       else {
         const e = payload.elogo || {};
-        const u = payload.uyumsoft || {};
+        type HesapSonuc = { atlandi?: string; hata?: string; yazilanAy?: number };
+        const hesaplar: Record<string, HesapSonuc> = payload.hesaplar || { CENNET: payload.uyumsoft || {} };
         const parcalar: string[] = [];
 
-        if (u.atlandi) parcalar.push(`Uyumsoft atlandı: ${u.atlandi}`);
-        else if (u.hata) parcalar.push(`Uyumsoft hatası: ${u.hata}`);
-        else parcalar.push(`Uyumsoft: ${u.yazilanAy ?? 0} ay güncellendi`);
+        for (const [kod, u] of Object.entries(hesaplar)) {
+          const ad = hamRapor?.sirketler.find((x) => x.kod === kod)?.ad ?? kod;
+
+          if (u.atlandi) parcalar.push(`${ad} Uyumsoft atlandı: ${u.atlandi}`);
+          else if (u.hata) parcalar.push(`${ad} Uyumsoft hatası: ${u.hata}`);
+          else parcalar.push(`${ad} Uyumsoft: ${u.yazilanAy ?? 0} ay güncellendi`);
+        }
 
         if (e.atlandi) parcalar.push(`e-Logo atlandı: ${e.atlandi}`);
         else if (e.hata) parcalar.push(`e-Logo hatası: ${e.hata}`);
@@ -326,6 +346,13 @@ export default function Faturalar() {
     }
   };
 
+  const sirketler = hamRapor?.sirketler ?? [];
+  const sirket = sirketler.find((x) => x.kod === sirketKod) ?? sirketler[0];
+  // Seçili şirketin satırları (aşağıdaki tüm hesaplar yalnız bunu görür)
+  const rapor = useMemo<Rapor | null>(
+    () => (hamRapor && sirket ? { ...hamRapor, satirlar: hamRapor.satirlar.filter((x) => x.sirket === sirket.kod) } : hamRapor),
+    [hamRapor, sirket]
+  );
   const aylar = useMemo(() => (rapor ? hesapla(rapor) : []), [rapor]);
   const buAy = useMemo(() => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }).slice(0, 7), []);
   const kapaliAylar = aylar.filter((a) => a.anahtar < buAy);
@@ -340,7 +367,13 @@ export default function Faturalar() {
   const net = gidenToplam - gelenToplam;
   const taslakAdet = aylar.reduce((t, a) => t + a.taslakAdet, 0);
   const taslakKdv = aylar.reduce((t, a) => t + a.taslakKdv, 0);
-  const durum = rapor?.durum;
+  // e-Logo yalnız Cennet'e ait; diğer şirketlerde e-Logo uyarısı/durumu yok
+  const durum: Durum | undefined =
+    hamRapor && sirket
+      ? sirket.elogoVar
+        ? { ...hamRapor.durum, uyumsoftHazir: sirket.uyumsoftHazir, uyumsoftSon: sirket.uyumsoftSon, uyumsoftHata: sirket.uyumsoftHata }
+        : { uyumsoftHazir: sirket.uyumsoftHazir, elogoHazir: true, uyumsoftSon: sirket.uyumsoftSon, elogoSon: null, elogoIlerleme: null, elogoTamam: true, uyumsoftHata: sirket.uyumsoftHata, elogoHata: null }
+      : undefined;
   const donem = kapaliAylar.length ? `${AYLAR[kapaliAylar[0].ay - 1]} – ${AYLAR[sonKapali.ay - 1]}` : "kapanmış ay yok";
 
   return (
@@ -354,12 +387,14 @@ export default function Faturalar() {
           </div>
           <div>
             <div className="text-[22px] font-black leading-tight text-slate-900">Faturalar{rapor ? ` ${rapor.yil}` : ""}</div>
-            <div className="text-[12px] font-semibold text-slate-500">Uyumsoft (sadece onaylı) + e-Logo e-Fatura + e-Arşiv. KDV = giden (hesaplanan) − gelen (indirilecek); eksi çıkarsa devreden KDV.</div>
+            <div className="text-[12px] font-semibold text-slate-500">
+              {sirket && !sirket.elogoVar ? "Uyumsoft (sadece onaylı)." : "Uyumsoft (sadece onaylı) + e-Logo e-Fatura + e-Arşiv."} KDV = giden (hesaplanan) − gelen (indirilecek); eksi çıkarsa devreden KDV.
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {rapor && (
-            <button type="button" onClick={() => csvIndir(rapor, aylar)} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[13px] font-black text-emerald-700 hover:bg-slate-50">
+            <button type="button" onClick={() => csvIndir(rapor, aylar, sirket?.kod ?? "")} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[13px] font-black text-emerald-700 hover:bg-slate-50">
               Excel (CSV) indir
             </button>
           )}
@@ -372,13 +407,28 @@ export default function Faturalar() {
         </div>
       </div>
 
+      {sirketler.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          {sirketler.map((x) => (
+            <button
+              key={x.kod}
+              type="button"
+              onClick={() => setSirketKod(x.kod)}
+              className={`rounded-xl border px-4 py-2 text-[13px] font-black ${sirket?.kod === x.kod ? "border-violet-600 bg-violet-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+            >
+              {x.ad}
+            </button>
+          ))}
+        </div>
+      )}
+
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-bold text-rose-700">{error}</div>}
       {bilgi && <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-[13px] font-bold text-blue-800">{bilgi}</div>}
 
       {durum && (!durum.uyumsoftHazir || !durum.elogoHazir) && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-bold text-amber-800">
           Sunucuda tanımlı olmayan ortam değişkeni var:
-          {!durum.uyumsoftHazir ? " UYUMSOFT_KULLANICI / UYUMSOFT_SIFRE" : ""}
+          {!durum.uyumsoftHazir ? ` ${sirket?.envOnEk ?? "UYUMSOFT"}_KULLANICI / ${sirket?.envOnEk ?? "UYUMSOFT"}_SIFRE` : ""}
           {!durum.elogoHazir ? " ELOGO_KULLANICI / ELOGO_SIFRE (web servis kullanıcısı)" : ""}. Tanımlanıp yeniden dağıtılınca ilgili kaynak okunur.
         </div>
       )}
@@ -565,7 +615,11 @@ export default function Faturalar() {
           </div>
 
           <div className="text-[12px] font-semibold text-slate-500">
-            Son güncelleme — Uyumsoft: {zaman(durum?.uyumsoftSon ?? null)} · e-Logo: {zaman(durum?.elogoSon ?? null)}. e-Logo&apos;da fatura durumu (iptal) bilgisi gelmediği için iptal edilmiş e-Arşiv/e-Fatura&apos;lar toplama girmiş olabilir. Bu bir tahmindir; beyanname yerine geçmez.
+            {sirket && !sirket.elogoVar ? (
+              <>Son güncelleme — Uyumsoft: {zaman(durum?.uyumsoftSon ?? null)}. Bu şirket için yalnız Uyumsoft okunur (e-Logo yok). Bu bir tahmindir; beyanname yerine geçmez.</>
+            ) : (
+              <>Son güncelleme — Uyumsoft: {zaman(durum?.uyumsoftSon ?? null)} · e-Logo: {zaman(durum?.elogoSon ?? null)}. e-Logo&apos;da fatura durumu (iptal) bilgisi gelmediği için iptal edilmiş e-Arşiv/e-Fatura&apos;lar toplama girmiş olabilir. Bu bir tahmindir; beyanname yerine geçmez.</>
+            )}
           </div>
         </>
       )}

@@ -12,7 +12,7 @@
 import type { Pool } from "pg";
 
 import { ElogoIstemci, elogoHazir } from "./elogo";
-import { uyumsoftAyOzeti, uyumsoftHazir, type UyumsoftYon } from "./uyumsoft";
+import { UYUMSOFT_HESAPLARI, uyumsoftAyOzeti, uyumsoftHazir, type UyumsoftHesap, type UyumsoftYon } from "./uyumsoft";
 
 const KILIT_NO = 727401;
 const ESZAMANLI = 5;
@@ -25,6 +25,7 @@ export async function ensureFaturaTables(pool: Pool) {
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS public.fatura_aylik (
+      sirket TEXT NOT NULL DEFAULT 'CENNET',
       kaynak TEXT NOT NULL,
       yon TEXT NOT NULL,
       ay DATE NOT NULL,
@@ -36,8 +37,20 @@ export async function ensureFaturaTables(pool: Pool) {
       taslak_adet INTEGER NOT NULL DEFAULT 0,
       taslak_kdv NUMERIC(18,2) NOT NULL DEFAULT 0,
       guncellendi TIMESTAMPTZ NOT NULL DEFAULT now(),
-      PRIMARY KEY (kaynak, yon, ay)
+      PRIMARY KEY (sirket, kaynak, yon, ay)
     )
+  `);
+  // Eski kurulum: şirket sütunu yoksa ekle (mevcut kayıtlar CENNET olur), birincil anahtarı şirketli yap
+  await pool.query(`ALTER TABLE public.fatura_aylik ADD COLUMN IF NOT EXISTS sirket TEXT NOT NULL DEFAULT 'CENNET'`);
+  await pool.query(`
+    DO $
+    BEGIN
+      IF (SELECT count(*) FROM information_schema.key_column_usage
+           WHERE table_schema = 'public' AND table_name = 'fatura_aylik' AND constraint_name = 'fatura_aylik_pkey') < 4 THEN
+        ALTER TABLE public.fatura_aylik DROP CONSTRAINT fatura_aylik_pkey;
+        ALTER TABLE public.fatura_aylik ADD PRIMARY KEY (sirket, kaynak, yon, ay);
+      END IF;
+    END $;
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS public.fatura_elogo_belge (
@@ -114,11 +127,16 @@ function gunler(baslangic: string, bitis: string) {
 
 type UyumsoftSonuc = { yazilanAy: number; hata?: string };
 
-async function uyumsoftSenkron(pool: Pool, yil: number, butceBitis: number): Promise<UyumsoftSonuc> {
+// Durum anahtarı: ilk şirket (Cennet) eski adlarla, diğerleri şirket koduyla (uyumsoft_cnetmobil1_son)
+function uyumsoftAnahtar(hesap: UyumsoftHesap, son: "son" | "hata") {
+  return hesap.kod === UYUMSOFT_HESAPLARI[0].kod ? `uyumsoft_${son}` : `uyumsoft_${hesap.kod.toLowerCase()}_${son}`;
+}
+
+async function uyumsoftSenkron(pool: Pool, hesap: UyumsoftHesap, yil: number, butceBitis: number): Promise<UyumsoftSonuc> {
   const bugun = istanbulBugun();
   const buAy = Number(bugun.slice(5, 7));
   const sonAy = yil === Number(bugun.slice(0, 4)) ? buAy : 12;
-  const mevcut = await pool.query(`SELECT DISTINCT extract(month FROM ay)::int AS ay FROM public.fatura_aylik WHERE kaynak = 'UYUMSOFT' AND extract(year FROM ay) = $1`, [yil]);
+  const mevcut = await pool.query(`SELECT DISTINCT extract(month FROM ay)::int AS ay FROM public.fatura_aylik WHERE sirket = $2 AND kaynak = 'UYUMSOFT' AND extract(year FROM ay) = $1`, [yil, hesap.kod]);
   const dolu = new Set<number>(mevcut.rows.map((r) => Number(r.ay)));
   let yazilan = 0;
 
@@ -130,28 +148,28 @@ async function uyumsoftSenkron(pool: Pool, yil: number, butceBitis: number): Pro
       if (Date.now() > butceBitis) break;
 
       for (const yon of ["GELEN", "GIDEN"] as UyumsoftYon[]) {
-        const ozet = await uyumsoftAyOzeti(yon, yil, ay);
+        const ozet = await uyumsoftAyOzeti(yon, yil, ay, hesap.onEk);
 
         await pool.query(
-          `INSERT INTO public.fatura_aylik (kaynak, yon, ay, adet, matrah, kdv, toplam, diger_adet, taslak_adet, taslak_kdv, guncellendi)
-           VALUES ('UYUMSOFT', $1, $2, $3, $4, $5, $6, $7, $8, $9, now())
-           ON CONFLICT (kaynak, yon, ay) DO UPDATE SET adet = EXCLUDED.adet, matrah = EXCLUDED.matrah, kdv = EXCLUDED.kdv, toplam = EXCLUDED.toplam,
+          `INSERT INTO public.fatura_aylik (sirket, kaynak, yon, ay, adet, matrah, kdv, toplam, diger_adet, taslak_adet, taslak_kdv, guncellendi)
+           VALUES ($10, 'UYUMSOFT', $1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+           ON CONFLICT (sirket, kaynak, yon, ay) DO UPDATE SET adet = EXCLUDED.adet, matrah = EXCLUDED.matrah, kdv = EXCLUDED.kdv, toplam = EXCLUDED.toplam,
              diger_adet = EXCLUDED.diger_adet, taslak_adet = EXCLUDED.taslak_adet, taslak_kdv = EXCLUDED.taslak_kdv, guncellendi = now()`,
-          [yon, `${yil}-${iki(ay)}-01`, ozet.adet, ozet.matrah, ozet.kdv, ozet.toplam, ozet.digerAdet, ozet.taslakAdet, ozet.taslakKdv]
+          [yon, `${yil}-${iki(ay)}-01`, ozet.adet, ozet.matrah, ozet.kdv, ozet.toplam, ozet.digerAdet, ozet.taslakAdet, ozet.taslakKdv, hesap.kod]
         );
       }
 
       yazilan += 1;
     }
 
-    await durumYaz(pool, "uyumsoft_son", new Date().toISOString());
-    await durumYaz(pool, "uyumsoft_hata", "");
+    await durumYaz(pool, uyumsoftAnahtar(hesap, "son"), new Date().toISOString());
+    await durumYaz(pool, uyumsoftAnahtar(hesap, "hata"), "");
 
     return { yazilanAy: yazilan };
   } catch (error) {
     const mesaj = error instanceof Error ? error.message : String(error);
 
-    await durumYaz(pool, "uyumsoft_hata", mesaj);
+    await durumYaz(pool, uyumsoftAnahtar(hesap, "hata"), mesaj);
 
     return { yazilanAy: yazilan, hata: mesaj };
   }
@@ -304,6 +322,8 @@ export type SenkronSonuc = {
   calisti: boolean;
   mesaj?: string;
   uyumsoft?: UyumsoftSonuc | { atlandi: string };
+  // Şirket koduna göre Uyumsoft sonuçları (uyumsoft = ilk şirket)
+  hesaplar?: Record<string, UyumsoftSonuc | { atlandi: string }>;
   elogo?: ElogoSonuc | { atlandi: string };
 };
 
@@ -321,7 +341,15 @@ export async function faturaSenkronla(pool: Pool, butceMs = 110_000): Promise<Se
     const butceBitis = Date.now() + butceMs;
     const sonuc: SenkronSonuc = { calisti: true };
 
-    sonuc.uyumsoft = uyumsoftHazir() ? await uyumsoftSenkron(pool, yil, butceBitis) : { atlandi: "UYUMSOFT_KULLANICI / UYUMSOFT_SIFRE tanımlı değil." };
+    sonuc.hesaplar = {};
+
+    for (const hesap of UYUMSOFT_HESAPLARI) {
+      sonuc.hesaplar[hesap.kod] = uyumsoftHazir(hesap.onEk)
+        ? await uyumsoftSenkron(pool, hesap, yil, butceBitis)
+        : { atlandi: `${hesap.onEk}_KULLANICI / ${hesap.onEk}_SIFRE tanımlı değil.` };
+    }
+
+    sonuc.uyumsoft = sonuc.hesaplar[UYUMSOFT_HESAPLARI[0].kod];
     sonuc.elogo = elogoHazir() ? await elogoSenkron(pool, yil, butceBitis) : { atlandi: "ELOGO_KULLANICI / ELOGO_SIFRE tanımlı değil." };
 
     return sonuc;
@@ -334,6 +362,7 @@ export async function faturaSenkronla(pool: Pool, butceMs = 110_000): Promise<Se
 // ---------- rapor ----------
 
 export type FaturaSatir = {
+  sirket: string;
   kaynak: "UYUMSOFT" | "ELOGO_EFATURA" | "ELOGO_EARSIV";
   yon: "GELEN" | "GIDEN";
   ay: string; // YYYY-MM
@@ -346,8 +375,19 @@ export type FaturaSatir = {
   taslakKdv: number;
 };
 
+export type FaturaSirket = {
+  kod: string;
+  ad: string;
+  envOnEk: string;
+  elogoVar: boolean;
+  uyumsoftHazir: boolean;
+  uyumsoftSon: string | null;
+  uyumsoftHata: string | null;
+};
+
 export type FaturaRapor = {
   yil: number;
+  sirketler: FaturaSirket[];
   satirlar: FaturaSatir[];
   durum: {
     uyumsoftHazir: boolean;
@@ -367,12 +407,12 @@ export async function faturaRaporu(pool: Pool): Promise<FaturaRapor> {
   const yil = Number(istanbulBugun().slice(0, 4));
   const yilBasi = `${yil}-01-01`;
   const uyumsoft = await pool.query(
-    `SELECT kaynak, yon, to_char(ay, 'YYYY-MM') AS ay, adet, matrah, kdv, toplam, diger_adet, taslak_adet, taslak_kdv
+    `SELECT sirket, kaynak, yon, to_char(ay, 'YYYY-MM') AS ay, adet, matrah, kdv, toplam, diger_adet, taslak_adet, taslak_kdv
        FROM public.fatura_aylik WHERE ay >= $1`,
     [yilBasi]
   );
   const elogo = await pool.query(
-    `SELECT CASE tur WHEN 'EFATURA' THEN 'ELOGO_EFATURA' ELSE 'ELOGO_EARSIV' END AS kaynak, yon, to_char(tarih, 'YYYY-MM') AS ay,
+    `SELECT 'CENNET' AS sirket, CASE tur WHEN 'EFATURA' THEN 'ELOGO_EFATURA' ELSE 'ELOGO_EARSIV' END AS kaynak, yon, to_char(tarih, 'YYYY-MM') AS ay,
             count(*) FILTER (WHERE coalesce(tip, '') <> 'IADE')::int AS adet,
             coalesce(sum(matrah) FILTER (WHERE coalesce(tip, '') <> 'IADE'), 0) AS matrah,
             coalesce(sum(kdv) FILTER (WHERE coalesce(tip, '') <> 'IADE'), 0) AS kdv,
@@ -382,6 +422,7 @@ export async function faturaRaporu(pool: Pool): Promise<FaturaRapor> {
     [yilBasi]
   );
   const satirlar: FaturaSatir[] = [...uyumsoft.rows, ...elogo.rows].map((r) => ({
+    sirket: String(r.sirket),
     kaynak: r.kaynak,
     yon: r.yon,
     ay: String(r.ay),
@@ -396,8 +437,19 @@ export async function faturaRaporu(pool: Pool): Promise<FaturaRapor> {
   const durum = await pool.query(`SELECT anahtar, deger FROM public.fatura_senkron_durum`);
   const d = new Map<string, string>(durum.rows.map((r) => [String(r.anahtar), String(r.deger ?? "")]));
 
+  const sirketler: FaturaSirket[] = UYUMSOFT_HESAPLARI.map((h) => ({
+    kod: h.kod,
+    ad: h.ad,
+    envOnEk: h.onEk,
+    elogoVar: h.elogo,
+    uyumsoftHazir: uyumsoftHazir(h.onEk),
+    uyumsoftSon: d.get(uyumsoftAnahtar(h, "son")) || null,
+    uyumsoftHata: d.get(uyumsoftAnahtar(h, "hata")) || null,
+  }));
+
   return {
     yil,
+    sirketler,
     satirlar,
     durum: {
       uyumsoftHazir: uyumsoftHazir(),

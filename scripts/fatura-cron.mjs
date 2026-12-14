@@ -8,7 +8,8 @@
 //
 // /api/faturalar/senkron ucunu çağırır. İlk kurulumda yıl başından bugüne kadar birkaç çalıştırmada tamamlanır.
 // Gerekli ortam değişkenleri: APP_URL, WINGSM_SYNC_SECRET (zamanlayıcıların ortağı).
-// Uygulama tarafında: UYUMSOFT_KULLANICI, UYUMSOFT_SIFRE, ELOGO_KULLANICI, ELOGO_SIFRE (yoksa o kaynak atlanır).
+// Uygulama tarafında: UYUMSOFT_KULLANICI, UYUMSOFT_SIFRE (Cennet), UYUMSOFT_CNETMOBIL_KULLANICI, UYUMSOFT_CNETMOBIL_SIFRE (Cnetmobil),
+// ELOGO_KULLANICI, ELOGO_SIFRE (yoksa o kaynak atlanır).
 
 const appUrl = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
 const secret = String(process.env.WINGSM_SYNC_SECRET || "").trim();
@@ -43,11 +44,14 @@ try {
   if (!data.calisti) {
     console.log(`[FATURA CRON] ${data.mesaj || data.error || "calismadi"}`);
   } else {
-    const u = data.uyumsoft || {};
     const e = data.elogo || {};
+    const hesaplar = data.hesaplar || { CENNET: data.uyumsoft || {} };
+    const uyumsoftMetin = Object.entries(hesaplar)
+      .map(([kod, u]) => `uyumsoft ${kod} ay=${u.yazilanAy ?? "-"} ${u.atlandi ? `atlandi(${u.atlandi}) ` : ""}${u.hata ? `HATA(${u.hata}) ` : ""}`)
+      .join("| ");
 
     console.log(
-      `[FATURA CRON] uyumsoft ay=${u.yazilanAy ?? "-"} ${u.atlandi ? `atlandi(${u.atlandi}) ` : ""}${u.hata ? `HATA(${u.hata}) ` : ""}| ` +
+      `[FATURA CRON] ${uyumsoftMetin}| ` +
         `elogo eklenen=${e.eklenen ?? "-"} okunamayan=${e.okunamayan ?? "-"} tamam=${e.tamam ?? "-"} ilerleme=${e.ilerleme ?? "-"} ${e.atlandi ? `atlandi(${e.atlandi}) ` : ""}${e.hata ? `HATA(${e.hata})` : ""}`
     );
   }

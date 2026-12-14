@@ -3,7 +3,9 @@
 // CNETMOBIL - Uyumsoft e-Fatura entegrasyonu (SADECE OKUR: GetInboxInvoiceList / GetOutboxInvoiceList)
 // Liste cevabı tutarları doğrudan verir; ay ay çekilip durum bazında özetlenir.
 // KDV hesabına yalnız "Approved" (onaylı) faturalar girer; "Draft" (gönderilmemiş taslak) ayrıca uyarı olarak sayılır.
-// Ortam değişkenleri: UYUMSOFT_KULLANICI, UYUMSOFT_SIFRE (isteğe bağlı UYUMSOFT_ADRES).
+// Ortam değişkenleri (şirket başına bir önek): <ÖNEK>_KULLANICI, <ÖNEK>_SIFRE (isteğe bağlı <ÖNEK>_ADRES; yoksa UYUMSOFT_ADRES, o da yoksa varsayılan adres).
+//   CENNET     -> UYUMSOFT_KULLANICI / UYUMSOFT_SIFRE
+//   CNETMOBIL -> UYUMSOFT_CNETMOBIL_KULLANICI / UYUMSOFT_CNETMOBIL_SIFRE
 
 const SAYFA_BOYUTU = 100;
 
@@ -20,17 +22,27 @@ export type UyumsoftAyOzet = {
   taslakKdv: number;
 };
 
-export function uyumsoftHazir() {
-  return Boolean(String(process.env.UYUMSOFT_KULLANICI || "").trim() && String(process.env.UYUMSOFT_SIFRE || ""));
+export type UyumsoftHesap = { kod: string; ad: string; onEk: string; elogo: boolean };
+
+// Şirketler: ilki mevcut (Cennet, e-Logo da bu şirkete ait); yenisi için ayrı Uyumsoft kullanıcı/şifre öneki.
+export const UYUMSOFT_HESAPLARI: UyumsoftHesap[] = [
+  { kod: "CENNET", ad: "Cennet", onEk: "UYUMSOFT", elogo: true },
+  { kod: "CNETMOBIL", ad: "Cnetmobil", onEk: "UYUMSOFT_CNETMOBIL", elogo: false },
+];
+
+const ilkHesap = UYUMSOFT_HESAPLARI[0];
+
+export function uyumsoftHazir(onEk: string = ilkHesap.onEk) {
+  return Boolean(String(process.env[`${onEk}_KULLANICI`] || "").trim() && String(process.env[`${onEk}_SIFRE`] || ""));
 }
 
 const kac = (metin: string) => metin.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const bos = (ad: string) => `<${ad} xsi:nil="true"/>`;
 const etiket = (xml: string, ad: string) => xml.match(new RegExp(`<(?:\\w+:)?${ad}[^>]*>([^<]*)</(?:\\w+:)?${ad}>`))?.[1] ?? "";
 
-function zarf(islem: string, sorgu: string) {
-  const kullanici = String(process.env.UYUMSOFT_KULLANICI || "").trim();
-  const sifre = String(process.env.UYUMSOFT_SIFRE || "");
+function zarf(islem: string, sorgu: string, onEk: string) {
+  const kullanici = String(process.env[`${onEk}_KULLANICI`] || "").trim();
+  const sifre = String(process.env[`${onEk}_SIFRE`] || "");
   const simdi = new Date();
   const bitis = new Date(simdi.getTime() + 5 * 60 * 1000);
 
@@ -54,12 +66,12 @@ function sorgu(sayfa: number, baslangic: string, bitis: string, ekNitelik: strin
   );
 }
 
-async function cagir(islem: string, govde: string) {
-  const adres = String(process.env.UYUMSOFT_ADRES || "https://efatura.uyumsoft.com.tr/Services/Integration").trim();
+async function cagir(islem: string, govde: string, onEk: string) {
+  const adres = String(process.env[`${onEk}_ADRES`] || process.env.UYUMSOFT_ADRES || "https://efatura.uyumsoft.com.tr/Services/Integration").trim();
   const yanit = await fetch(adres, {
     method: "POST",
     headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: `"http://tempuri.org/IIntegration/${islem}"` },
-    body: zarf(islem, govde),
+    body: zarf(islem, govde, onEk),
     cache: "no-store",
     signal: AbortSignal.timeout(60_000),
   });
@@ -67,7 +79,7 @@ async function cagir(islem: string, govde: string) {
   return { http: yanit.status, govde: await yanit.text() };
 }
 
-async function ayKayitlari(yon: UyumsoftYon, baslangic: string, bitis: string) {
+async function ayKayitlari(yon: UyumsoftYon, baslangic: string, bitis: string, onEk: string) {
   const islem = yon === "GELEN" ? "GetInboxInvoiceList" : "GetOutboxInvoiceList";
   const ekNitelik = yon === "GELEN" ? ` OnlyNewestInvoices="false"` : "";
   const sonEk = yon === "GELEN" ? "" : bos("Scenario");
@@ -76,7 +88,7 @@ async function ayKayitlari(yon: UyumsoftYon, baslangic: string, bitis: string) {
   let toplamSayfa = 1;
 
   while (sayfa < toplamSayfa) {
-    const sonuc = await cagir(islem, sorgu(sayfa, baslangic, bitis, ekNitelik, sonEk));
+    const sonuc = await cagir(islem, sorgu(sayfa, baslangic, bitis, ekNitelik, sonEk), onEk);
     const hata = sonuc.govde.match(/<(?:\w+:)?faultstring[^>]*>([^<]*)</)?.[1];
 
     if (hata || sonuc.http !== 200) throw new Error(`Uyumsoft ${islem}: ${hata || `HTTP ${sonuc.http}`}`);
@@ -91,10 +103,10 @@ async function ayKayitlari(yon: UyumsoftYon, baslangic: string, bitis: string) {
   return kayitlar;
 }
 
-export async function uyumsoftAyOzeti(yon: UyumsoftYon, yil: number, ay: number): Promise<UyumsoftAyOzet> {
+export async function uyumsoftAyOzeti(yon: UyumsoftYon, yil: number, ay: number, onEk: string = ilkHesap.onEk): Promise<UyumsoftAyOzet> {
   const iki = (n: number) => String(n).padStart(2, "0");
   const sonGun = new Date(Date.UTC(yil, ay, 0)).getUTCDate();
-  const kayitlar = await ayKayitlari(yon, `${yil}-${iki(ay)}-01`, `${yil}-${iki(ay)}-${iki(sonGun)}`);
+  const kayitlar = await ayKayitlari(yon, `${yil}-${iki(ay)}-01`, `${yil}-${iki(ay)}-${iki(sonGun)}`, onEk);
   const ozet: UyumsoftAyOzet = { adet: 0, matrah: 0, kdv: 0, toplam: 0, digerAdet: 0, taslakAdet: 0, taslakKdv: 0 };
 
   for (const blok of kayitlar) {
