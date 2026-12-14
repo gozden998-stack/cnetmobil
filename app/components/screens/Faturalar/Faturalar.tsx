@@ -365,6 +365,11 @@ export default function Faturalar() {
   const gidenMatrah = kapaliAylar.reduce((t, a) => t + a.gidenMatrah, 0);
   const gelenMatrah = kapaliAylar.reduce((t, a) => t + a.gelenMatrah, 0);
   const net = gidenToplam - gelenToplam;
+  // Gelen faturaların KDV dahil toplamı: yıl başından bugüne, anlık (devam eden ay dahil); yalnız onaylılar
+  const gelenSatirlar = rapor ? rapor.satirlar.filter((x) => x.yon === "GELEN") : [];
+  const gelenTutar = gelenSatirlar.reduce((t, x) => t + x.toplam, 0);
+  const gelenAdet = gelenSatirlar.reduce((t, x) => t + x.adet, 0);
+  const gelenBuAy = gelenSatirlar.filter((x) => x.ay === buAy).reduce((t, x) => t + x.toplam, 0);
   const taslakAdet = aylar.reduce((t, a) => t + a.taslakAdet, 0);
   const taslakKdv = aylar.reduce((t, a) => t + a.taslakKdv, 0);
   // e-Logo yalnız Cennet'e ait; diğer şirketlerde e-Logo uyarısı/durumu yok
@@ -455,9 +460,17 @@ export default function Faturalar() {
 
       {rapor && aylar.length > 0 && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <Kart etiket="Hesaplanan KDV (giden)" deger={tl(gidenToplam)} alt={donem} ikon={IKONLAR.giden} ikonRenk={MAVI} ikonAcik="#dbeafe" />
             <Kart etiket="İndirilecek KDV (gelen)" deger={tl(gelenToplam)} alt="Aynı dönem" ikon={IKONLAR.gelen} ikonRenk="#0891b2" ikonAcik="#cffafe" />
+            <Kart
+              etiket="Gelen faturalar (KDV dahil)"
+              deger={tl(gelenTutar)}
+              alt={`Anlık, onaylı ${gelenAdet.toLocaleString("tr-TR")} fatura · Bu ay: ${tl(gelenBuAy)}`}
+              ikon={IKONLAR.matrah}
+              ikonRenk="#ea580c"
+              ikonAcik="#ffedd5"
+            />
             <Kart
               etiket={net > 0 ? "Fazla hesaplanan KDV (borç)" : "Fazla indirilecek KDV (alacak)"}
               deger={tl(Math.abs(net))}

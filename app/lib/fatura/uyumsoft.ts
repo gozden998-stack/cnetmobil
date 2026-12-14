@@ -76,7 +76,7 @@ async function cagir(islem: string, govde: string, onEk: string) {
     signal: AbortSignal.timeout(60_000),
   });
 
-  return { http: yanit.status, govde: await yanit.text() };
+  return { http: yanit.status, govde: await yanit.text(), sunucu: new URL(adres).host };
 }
 
 async function ayKayitlari(yon: UyumsoftYon, baslangic: string, bitis: string, onEk: string) {
@@ -91,7 +91,12 @@ async function ayKayitlari(yon: UyumsoftYon, baslangic: string, bitis: string, o
     const sonuc = await cagir(islem, sorgu(sayfa, baslangic, bitis, ekNitelik, sonEk), onEk);
     const hata = sonuc.govde.match(/<(?:\w+:)?faultstring[^>]*>([^<]*)</)?.[1];
 
-    if (hata || sonuc.http !== 200) throw new Error(`Uyumsoft ${islem}: ${hata || `HTTP ${sonuc.http}`}`);
+    if (hata || sonuc.http !== 200) {
+      // HTTP hatasında cevabın başlığı/ilk satırı (örn. Cloudflare engeli) teşhis için eklenir; şifre içermez
+      const ipucu = hata ? "" : sonuc.govde.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+
+      throw new Error(`Uyumsoft ${islem} [${sonuc.sunucu}]: ${hata || `HTTP ${sonuc.http}${ipucu ? ` — ${ipucu}` : ""}`}`);
+    }
 
     toplamSayfa = Number(sonuc.govde.match(/TotalPages="(\d+)"/)?.[1] ?? 0);
 
