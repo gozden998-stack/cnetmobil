@@ -45,6 +45,7 @@ export async function ensureFaturaTables(pool: Pool) {
   await pool.query(`
     DO $$
     BEGIN
+      PERFORM pg_advisory_xact_lock(727402);
       IF (SELECT count(*) FROM information_schema.key_column_usage
            WHERE table_schema = 'public' AND table_name = 'fatura_aylik' AND constraint_name = 'fatura_aylik_pkey') < 4 THEN
         ALTER TABLE public.fatura_aylik DROP CONSTRAINT fatura_aylik_pkey;
@@ -418,7 +419,7 @@ export async function faturaRaporu(pool: Pool): Promise<FaturaRapor> {
             coalesce(sum(kdv) FILTER (WHERE coalesce(tip, '') <> 'IADE'), 0) AS kdv,
             coalesce(sum(toplam) FILTER (WHERE coalesce(tip, '') <> 'IADE'), 0) AS toplam,
             count(*) FILTER (WHERE tip = 'IADE')::int AS diger_adet, 0 AS taslak_adet, 0 AS taslak_kdv
-       FROM public.fatura_elogo_belge WHERE tarih >= $1 GROUP BY 1, 2, 3`,
+       FROM public.fatura_elogo_belge WHERE tarih >= $1 GROUP BY 1, 2, 3, 4`,
     [yilBasi]
   );
   const satirlar: FaturaSatir[] = [...uyumsoft.rows, ...elogo.rows].map((r) => ({
